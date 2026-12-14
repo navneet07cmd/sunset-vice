@@ -8,12 +8,19 @@ interface MinimapProps {
   playerYaw: number;
   blips: MinimapBlip[];
   wantedStars: number;
+  size?: number;
 }
 
-const MAP_SIZE = 152;
 const VIEW_RADIUS = 72; // meters visible from center to edge
 
-export function Minimap({ playerX, playerZ, playerYaw, blips, wantedStars }: MinimapProps) {
+export function Minimap({
+  playerX,
+  playerZ,
+  playerYaw,
+  blips,
+  wantedStars,
+  size = 152,
+}: MinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -22,23 +29,23 @@ export function Minimap({ playerX, playerZ, playerYaw, blips, wantedStars }: Min
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const half = MAP_SIZE / 2;
+    const half = size / 2;
     const scale = half / VIEW_RADIUS;
 
-    ctx.clearRect(0, 0, MAP_SIZE, MAP_SIZE);
+    ctx.clearRect(0, 0, size, size);
 
     // Background coastal concrete tint
     ctx.fillStyle = '#241e31';
-    ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+    ctx.fillRect(0, 0, size, size);
 
     const toMapX = (wx: number) => half + (wx - playerX) * scale;
     const toMapY = (wz: number) => half + (wz - playerZ) * scale;
 
     // Ocean band along south
     const oceanY = toMapY(OCEAN_START_Z);
-    if (oceanY < MAP_SIZE) {
+    if (oceanY < size) {
       ctx.fillStyle = '#186a82';
-      ctx.fillRect(0, Math.max(0, oceanY), MAP_SIZE, MAP_SIZE - Math.max(0, oceanY));
+      ctx.fillRect(0, Math.max(0, oceanY), size, size - Math.max(0, oceanY));
     }
 
     // Road grid avenues & streets
@@ -46,11 +53,11 @@ export function Minimap({ playerX, playerZ, playerYaw, blips, wantedStars }: Min
     const roadW = 14 * scale;
     for (const rx of ROAD_COORDS) {
       const mx = toMapX(rx) - roadW / 2;
-      ctx.fillRect(mx, 0, roadW, Math.min(MAP_SIZE, oceanY));
+      ctx.fillRect(mx, 0, roadW, Math.min(size, oceanY));
     }
     for (const rz of ROAD_COORDS) {
       const my = toMapY(rz) - roadW / 2;
-      ctx.fillRect(0, my, MAP_SIZE, roadW);
+      ctx.fillRect(0, my, size, roadW);
     }
 
     // Building footprints
@@ -70,12 +77,12 @@ export function Minimap({ playerX, playerZ, playerYaw, blips, wantedStars }: Min
     for (const blip of blips) {
       const bx = toMapX(blip.x);
       const by = toMapY(blip.z);
-      if (bx < 4 || bx > MAP_SIZE - 4 || by < 4 || by > MAP_SIZE - 4) continue;
+      if (bx < 4 || bx > size - 4 || by < 4 || by > size - 4) continue;
 
       if (blip.kind === 'police') {
         ctx.fillStyle = blip.alert ? '#ff385c' : '#3b82f6';
         ctx.beginPath();
-        ctx.arc(bx, by, 3.6, 0, Math.PI * 2);
+        ctx.arc(bx, by, 3.4, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1;
@@ -99,12 +106,13 @@ export function Minimap({ playerX, playerZ, playerYaw, blips, wantedStars }: Min
     ctx.rotate(-playerYaw);
     ctx.fillStyle = '#ffdf73';
     ctx.strokeStyle = '#181224';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.5;
+    const arrowScale = size / 152;
     ctx.beginPath();
-    ctx.moveTo(0, -7);
-    ctx.lineTo(5.2, 5.5);
-    ctx.lineTo(0, 2.8);
-    ctx.lineTo(-5.2, 5.5);
+    ctx.moveTo(0, -7 * arrowScale);
+    ctx.lineTo(5.2 * arrowScale, 5.5 * arrowScale);
+    ctx.lineTo(0, 2.8 * arrowScale);
+    ctx.lineTo(-5.2 * arrowScale, 5.5 * arrowScale);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -113,15 +121,15 @@ export function Minimap({ playerX, playerZ, playerYaw, blips, wantedStars }: Min
     // Subtle wanted perimeter frame tint
     ctx.strokeStyle = wantedStars > 0 ? '#ff4d6d' : 'rgba(255, 198, 138, 0.55)';
     ctx.lineWidth = 2.5;
-    ctx.strokeRect(1.25, 1.25, MAP_SIZE - 2.5, MAP_SIZE - 2.5);
-  }, [playerX, playerZ, playerYaw, blips, wantedStars]);
+    ctx.strokeRect(1.25, 1.25, size - 2.5, size - 2.5);
+  }, [playerX, playerZ, playerYaw, blips, wantedStars, size]);
 
   return (
     <div
       className="relative overflow-hidden shadow-lg"
       style={{
-        width: MAP_SIZE,
-        height: MAP_SIZE,
+        width: size,
+        height: size,
         backgroundColor: '#1d1729',
         border: '2px solid rgba(255, 188, 128, 0.5)',
         borderRadius: 4,
@@ -129,8 +137,8 @@ export function Minimap({ playerX, playerZ, playerYaw, blips, wantedStars }: Min
     >
       <canvas
         ref={canvasRef}
-        width={MAP_SIZE}
-        height={MAP_SIZE}
+        width={size}
+        height={size}
         aria-label="City Radar Minimap"
         className="block"
       />

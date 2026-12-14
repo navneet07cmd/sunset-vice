@@ -5,12 +5,25 @@ import { Minimap } from './Minimap';
 
 interface GameHudProps {
   hud: HudSnapshot;
+  touchControlsEnabled: boolean;
+  onToggleTouchControls: () => void;
   onToggleMute: () => void;
   onPause: () => void;
   onSelectWeapon: (id: WeaponId) => void;
+  onInteract: () => void;
+  onCycleRadio: () => void;
 }
 
-export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudProps) {
+export function GameHud({
+  hud,
+  touchControlsEnabled,
+  onToggleTouchControls,
+  onToggleMute,
+  onPause,
+  onSelectWeapon,
+  onInteract,
+  onCycleRadio,
+}: GameHudProps) {
   // Trailing ghost health bar for clear damage impact feedback
   const [ghostHealth, setGhostHealth] = useState(hud.health);
 
@@ -33,7 +46,7 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
   const reticleGap = Math.round(Math.min(26, Math.max(5, hud.crosshairSpread * 340)));
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none select-none overflow-hidden">
+    <div className="fixed inset-0 z-20 pointer-events-none select-none overflow-hidden">
       {/* Peripheral Critical Low-HP Vignette */}
       {lowHp && (
         <div
@@ -135,10 +148,16 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
       )}
 
       {/* TOP-RIGHT CLUSTER: Utility Icons + Wanted Stars + Score + Weapon/Ammo */}
-      <div className="fixed top-4 right-4 sm:top-5 sm:right-5 flex flex-col items-end gap-2">
+      <div
+        className="fixed top-3 right-3 sm:top-5 sm:right-5 flex flex-col items-end gap-1.5 sm:gap-2"
+        style={{
+          top: 'max(12px, env(safe-area-inset-top))',
+          right: 'max(12px, env(safe-area-inset-right))',
+        }}
+      >
         {/* Unified Score + Utility + 5-Star Wanted Backing Plate for crisp readability over sunlit towers */}
         <div
-          className="flex flex-col items-end gap-1.5 px-3.5 py-2.5"
+          className="flex flex-col items-end gap-1 sm:gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-2.5"
           style={{
             backgroundColor: 'rgba(20, 14, 30, 0.84)',
             borderRight: '3px solid #ffd28e',
@@ -146,16 +165,51 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
           }}
         >
           {/* Compact Utility Controls + Score Row */}
-          <div className="flex items-center gap-2.5">
-            <div className="text-right pr-1">
+          <div className="flex items-center gap-1.5 sm:gap-2.5">
+            <div className="text-right pr-0.5 sm:pr-1">
               <div className="hud-kicker text-[#ffd28e]">SCORE</div>
               <div
                 data-testid="hud-score"
-                className="font-display text-3xl leading-none hud-num text-[#fff7ed]"
+                className="font-display text-2xl sm:text-3xl leading-none hud-num text-[#fff7ed]"
               >
                 ${hud.score.toLocaleString()}
               </div>
             </div>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={
+                touchControlsEnabled
+                  ? 'Hide mobile touch controls'
+                  : 'Show mobile touch controls'
+              }
+              aria-pressed={touchControlsEnabled}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleTouchControls();
+              }}
+              className="pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center cursor-pointer transition-colors"
+              style={{
+                backgroundColor: touchControlsEnabled
+                  ? 'rgba(46, 229, 213, 0.24)'
+                  : 'rgba(34, 24, 48, 0.92)',
+                border: touchControlsEnabled
+                  ? '1.5px solid #2ee5d5'
+                  : '1.5px solid rgba(255, 208, 152, 0.45)',
+                borderRadius: 3,
+              }}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="w-4 h-4 fill-none stroke-current"
+                style={{ color: touchControlsEnabled ? '#2ee5d5' : '#fff4e6' }}
+                strokeWidth="2"
+              >
+                <rect x="7" y="2.5" width="10" height="19" rx="2" />
+                <circle cx="12" cy="18" r="0.8" fill="currentColor" />
+              </svg>
+            </button>
 
             <button
               type="button"
@@ -165,7 +219,7 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
                 e.currentTarget.blur();
                 onToggleMute();
               }}
-              className="pointer-events-auto w-9 h-9 flex items-center justify-center cursor-pointer transition-colors"
+              className="pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center cursor-pointer transition-colors"
               style={{
                 backgroundColor: 'rgba(34, 24, 48, 0.92)',
                 border: '1.5px solid rgba(255, 208, 152, 0.45)',
@@ -190,7 +244,7 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
                 e.currentTarget.blur();
                 onPause();
               }}
-              className="pointer-events-auto w-9 h-9 flex items-center justify-center cursor-pointer transition-colors"
+              className="pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center cursor-pointer transition-colors"
               style={{
                 backgroundColor: 'rgba(34, 24, 48, 0.92)',
                 border: '1.5px solid rgba(255, 208, 152, 0.45)',
@@ -252,26 +306,29 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
 
         {/* Weapon & Ammo Cluster (On Foot) */}
         {hud.playerMode === 'on_foot' && (
-          <div className="flex flex-col items-end gap-1.5 mt-1">
+          <div className="flex flex-col items-end gap-1 sm:gap-1.5 mt-0.5 sm:mt-1">
             <div
-              className="px-3.5 py-2 text-right"
+              className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-right"
               style={{
                 backgroundColor: 'rgba(22, 15, 32, 0.82)',
                 borderRight: '3px solid #ff5e84',
                 borderRadius: 3,
               }}
             >
-              <div className="hud-kicker text-[#ffd28e]">
+              <div className="hud-kicker text-[#ffd28e] hidden sm:block">
                 {hud.weaponName} · {hud.weaponRole}
+              </div>
+              <div className="hud-kicker text-[#ffd28e] sm:hidden">
+                {hud.weaponName}
               </div>
               <div className="flex items-baseline justify-end gap-1.5 mt-0.5">
                 <span
                   data-testid="ammo-mag"
-                  className="font-display text-3xl leading-none hud-num text-[#fff7ed]"
+                  className="font-display text-2xl sm:text-3xl leading-none hud-num text-[#fff7ed]"
                 >
                   {hud.isReloading ? 'RLD' : hud.ammoInMag}
                 </span>
-                <span className="font-display text-lg text-[#c7b8d6] hud-num">
+                <span className="font-display text-base sm:text-lg text-[#c7b8d6] hud-num">
                   / {hud.ammoReserve}
                 </span>
               </div>
@@ -303,7 +360,13 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
                       borderRadius: 2,
                     }}
                   >
-                    [{spec.keySlot}] {spec.id === 'sidearm' ? '9mm' : spec.id === 'smg' ? 'SMG' : 'Rifle'}
+                    {touchControlsEnabled
+                      ? spec.id === 'sidearm'
+                        ? '9mm'
+                        : spec.id === 'smg'
+                          ? 'SMG'
+                          : 'Rifle'
+                      : `[${spec.keySlot}] ${spec.id === 'sidearm' ? '9mm' : spec.id === 'smg' ? 'SMG' : 'Rifle'}`}
                   </button>
                 );
               })}
@@ -312,21 +375,35 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
         )}
       </div>
 
-      {/* BOTTOM-LEFT CLUSTER: Real Minimap + Health & Armor Bars */}
-      <div className="fixed bottom-4 left-4 sm:bottom-5 sm:left-5 flex flex-col gap-2">
+      {/* MINIMAP + HEALTH & ARMOR: Top-Left on Mobile (leaves bottom-left free for joystick/steering), Bottom-Left on Desktop */}
+      <div
+        className="fixed flex flex-col gap-1.5 sm:gap-2"
+        style={
+          touchControlsEnabled
+            ? {
+                top: 'max(12px, env(safe-area-inset-top))',
+                left: 'max(12px, env(safe-area-inset-left))',
+              }
+            : {
+                bottom: '20px',
+                left: '20px',
+              }
+        }
+      >
         <Minimap
           playerX={hud.playerX}
           playerZ={hud.playerZ}
           playerYaw={hud.playerYaw}
           blips={hud.blips}
           wantedStars={hud.wantedStars}
+          size={touchControlsEnabled ? 104 : 152}
         />
 
         {/* Vitality & Armor Bars with Trailing Damage Ghost Bar */}
         <div
-          className="flex flex-col gap-1.5 p-2"
+          className="flex flex-col gap-1 sm:gap-1.5 p-1.5 sm:p-2"
           style={{
-            width: 152,
+            width: touchControlsEnabled ? 104 : 152,
             backgroundColor: 'rgba(22, 15, 32, 0.86)',
             border: '1.5px solid rgba(255, 194, 134, 0.35)',
             borderRadius: 3,
@@ -373,11 +450,16 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
         </div>
       </div>
 
-      {/* BOTTOM-CENTER CONTEXTUAL INTERACTION OR VEHICLE TELEMETRY */}
-      {hud.playerMode === 'on_foot' && hud.interactPrompt && (
-        <div
+      {/* CONTEXTUAL INTERACTION PROMPT (Desktop bottom-center; mobile uses dedicated right-thumb ENTER CAR button) */}
+      {hud.playerMode === 'on_foot' && hud.interactPrompt && !touchControlsEnabled && (
+        <button
+          type="button"
           data-testid="interact-prompt"
-          className="fixed bottom-8 left-1/2 -translate-x-1/2 px-5 py-2 flex items-center gap-2.5"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onInteract();
+          }}
+          className="pointer-events-auto fixed bottom-8 left-1/2 -translate-x-1/2 px-5 py-2 flex items-center gap-2.5 cursor-pointer"
           style={{
             backgroundColor: 'rgba(22, 15, 32, 0.9)',
             border: '1.5px solid #2ee5d5',
@@ -390,36 +472,66 @@ export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudP
           <span className="font-display text-xl tracking-wider text-[#fff6eb]">
             {hud.interactPrompt}
           </span>
-        </div>
+        </button>
       )}
 
       {hud.playerMode === 'driving' && (
         <div
           data-testid="driving-hud"
-          className="fixed bottom-5 right-5 flex items-end gap-3 px-4 py-2.5"
-          style={{
-            backgroundColor: 'rgba(22, 15, 32, 0.88)',
-            borderBottom: '3px solid #2ee5d5',
-            borderRadius: 3,
-          }}
+          className={
+            touchControlsEnabled
+              ? 'fixed right-3 flex items-center gap-2.5 px-3 py-1.5'
+              : 'fixed bottom-5 right-5 flex items-end gap-3 px-4 py-2.5'
+          }
+          style={
+            touchControlsEnabled
+              ? {
+                  top: 'calc(max(12px, env(safe-area-inset-top)) + 90px)',
+                  right: 'max(12px, env(safe-area-inset-right))',
+                  backgroundColor: 'rgba(22, 15, 32, 0.86)',
+                  borderRight: '3px solid #2ee5d5',
+                  borderRadius: 3,
+                }
+              : {
+                  backgroundColor: 'rgba(22, 15, 32, 0.88)',
+                  borderBottom: '3px solid #2ee5d5',
+                  borderRadius: 3,
+                }
+          }
         >
-          <div className="text-left pr-2 border-r border-white/15">
-            <div className="hud-kicker text-[#ffd28e]">{hud.vehicleName}</div>
-            <div className="text-xs font-semibold text-[#2ee5d5] mt-0.5">
-              [Q] {hud.radioStation}
+          {!touchControlsEnabled && (
+            <div className="text-left pr-2 border-r border-white/15">
+              <div className="hud-kicker text-[#ffd28e]">{hud.vehicleName}</div>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onCycleRadio();
+                }}
+                className="pointer-events-auto text-xs font-semibold text-[#2ee5d5] mt-0.5 cursor-pointer"
+              >
+                [Q] {hud.radioStation}
+              </button>
+              <div className="text-[11px] text-[#cbbdd8] mt-0.5">
+                Space Drift · [F] Exit Left
+              </div>
             </div>
-            <div className="text-[11px] text-[#cbbdd8] mt-0.5">
-              Space Drift · [F] Exit Left
-            </div>
-          </div>
+          )}
 
           <div className="flex items-baseline gap-2">
-            <span className="font-display text-4xl leading-none hud-num text-[#fff7ed]">
+            <span
+              className={
+                touchControlsEnabled
+                  ? 'font-display text-3xl leading-none hud-num text-[#fff7ed]'
+                  : 'font-display text-4xl leading-none hud-num text-[#fff7ed]'
+              }
+            >
               {hud.vehicleSpeedKmh}
             </span>
             <div className="flex flex-col items-start">
               <span className="hud-kicker text-[#ffd28e]">KM/H</span>
-              <span className="text-xs font-extrabold text-[#ff5e84]">
+              <span className="text-[11px] font-extrabold text-[#ff5e84]">
                 {hud.vehicleDrifting ? 'DRIFT' : `GEAR ${hud.vehicleGear}`}
               </span>
             </div>

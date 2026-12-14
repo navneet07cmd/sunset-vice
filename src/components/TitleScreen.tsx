@@ -1,22 +1,23 @@
 interface TitleScreenProps {
   bestScore: number;
+  touchControlsEnabled: boolean;
   onStart: () => void;
 }
 
-export function TitleScreen({ bestScore, onStart }: TitleScreenProps) {
+export function TitleScreen({ bestScore, touchControlsEnabled, onStart }: TitleScreenProps) {
   return (
     <div
-      className="fixed inset-0 z-20 flex flex-col justify-between p-8 sm:p-12 pointer-events-none"
+      className="fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-12 pointer-events-none"
       style={{
         background:
           'linear-gradient(90deg, rgba(22,14,32,0.72) 0%, rgba(22,14,32,0.34) 40%, rgba(22,14,32,0.0) 70%)',
       }}
     >
       {/* Top-Left Bespoke Inline SVG Art Deco Title Lockup over negative space */}
-      <div className="mt-6 sm:mt-10 max-w-md pointer-events-auto">
+      <div className="mt-2 sm:mt-10 max-w-md pointer-events-auto">
         <svg
           viewBox="0 0 420 190"
-          className="w-full max-w-[390px] h-auto overflow-visible"
+          className="w-full max-w-[270px] sm:max-w-[390px] h-auto overflow-visible"
           role="img"
           aria-label="Sunset Vice"
         >
@@ -120,11 +121,13 @@ export function TitleScreen({ bestScore, onStart }: TitleScreenProps) {
 
       {/* Single Flat Borderless Control-Hint Line in Bottom Safe Margin */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-semibold tracking-wide text-[#f8f4ee]"
+        className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-sm font-semibold tracking-wide text-[#f8f4ee]"
         style={{ textShadow: '0 2px 5px rgba(10, 8, 16, 0.95)' }}
       >
         <span>
-          WASD Move / Drive · Mouse Look · RMB Aim · LMB Shoot · F Enter / Exit Car · Space Jump / Drift · 1-3 Weapons · R Reload · Esc Pause
+          {touchControlsEnabled
+            ? 'Joystick Move / Sprint · Drag Screen Look · Tap Fire, Aim, Jump & Enter Car · Pedals Drive & Drift'
+            : 'WASD Move / Drive · Mouse Look · RMB Aim · LMB Shoot · F Enter / Exit Car · Space Jump / Drift · 1-3 Weapons · R Reload · Esc Pause'}
         </span>
         <span className="uppercase tracking-[0.2em] text-xs font-extrabold text-[#ffd8a8]">
           Developed by Navneet

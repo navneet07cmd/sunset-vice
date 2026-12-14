@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { GameOverModal, PauseModal } from './components/GameModals';
+import { MobileControls } from './components/MobileControls';
 import { TitleScreen } from './components/TitleScreen';
 import { SunsetViceWorld } from './game/engine/world';
 import type { HudSnapshot, RunSummary, WeaponId } from './game/types';
@@ -46,12 +47,41 @@ const INITIAL_HUD: HudSnapshot = {
   gameOverReason: null,
 };
 
+function detectMobileViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const hasTouch = (navigator.maxTouchPoints ?? 0) > 0;
+  return coarse || hasTouch || window.innerWidth <= 900;
+}
+
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const worldRef = useRef<SunsetViceWorld | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
+  const [touchControlsEnabled, setTouchControlsEnabled] = useState<boolean>(detectMobileViewport);
+  const userOverrodeTouchRef = useRef(false);
+
+  // Auto-adapt to phone/tablet orientation or window resize unless user manually toggled touch controls
+  useEffect(() => {
+    const onResize = () => {
+      if (!userOverrodeTouchRef.current) {
+        setTouchControlsEnabled(detectMobileViewport());
+      }
+    };
+    const onFirstTouch = () => {
+      if (!userOverrodeTouchRef.current) {
+        setTouchControlsEnabled(true);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('touchstart', onFirstTouch);
+    };
+  }, []);
 
   useEffect(() => {
     const mount = canvasMountRef.current;
@@ -101,9 +131,57 @@ export default function App() {
     worldRef.current?.toggleMute();
   }, []);
 
+  const handleToggleTouchControls = useCallback(() => {
+    userOverrodeTouchRef.current = true;
+    setTouchControlsEnabled((prev) => !prev);
+  }, []);
+
   const handleSelectWeapon = useCallback((id: WeaponId) => {
     worldRef.current?.selectWeapon(id);
   }, []);
+
+  // Mobile Touch Callbacks
+  const handleMobileMove = useCallback((x: number, y: number, sprinting: boolean) => {
+    worldRef.current?.setMobileMove(x, y, sprinting);
+  }, []);
+
+  const handleMobileLook = useCallback((dx: number, dy: number) => {
+    worldRef.current?.applyTouchLook(dx, dy);
+  }, []);
+
+  const handleMobileFire = useCallback((held: boolean) => {
+    worldRef.current?.setMobileFire(held);
+  }, []);
+
+  const handleMobileToggleAim = useCallback(() => {
+    worldRef.current?.toggleMobileAim();
+  }, []);
+
+  const handleMobileJump = useCallback(() => {
+    worldRef.current?.triggerMobileJump();
+  }, []);
+
+  const handleMobileReload = useCallback(() => {
+    worldRef.current?.triggerMobileReload();
+  }, []);
+
+  const handleMobileInteract = useCallback(() => {
+    worldRef.current?.triggerMobileInteract();
+  }, []);
+
+  const handleMobileRadio = useCallback(() => {
+    worldRef.current?.triggerMobileRadio();
+  }, []);
+
+  const handleMobileDriving = useCallback(
+    (
+      control: 'throttle' | 'brake' | 'steerLeft' | 'steerRight' | 'handbrake',
+      held: boolean,
+    ) => {
+      worldRef.current?.setMobileDriving(control, held);
+    },
+    [],
+  );
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#1b1526]">
@@ -115,15 +193,38 @@ export default function App() {
       />
 
       {hud.phase === 'title' && (
-        <TitleScreen bestScore={hud.bestScore} onStart={handleStart} />
+        <TitleScreen
+          bestScore={hud.bestScore}
+          touchControlsEnabled={touchControlsEnabled}
+          onStart={handleStart}
+        />
+      )}
+
+      {touchControlsEnabled && hud.phase === 'playing' && (
+        <MobileControls
+          hud={hud}
+          onMove={handleMobileMove}
+          onLook={handleMobileLook}
+          onFire={handleMobileFire}
+          onToggleAim={handleMobileToggleAim}
+          onJump={handleMobileJump}
+          onReload={handleMobileReload}
+          onInteract={handleMobileInteract}
+          onRadio={handleMobileRadio}
+          onDriving={handleMobileDriving}
+        />
       )}
 
       {(hud.phase === 'playing' || hud.phase === 'paused') && (
         <GameHud
           hud={hud}
+          touchControlsEnabled={touchControlsEnabled}
+          onToggleTouchControls={handleToggleTouchControls}
           onToggleMute={handleToggleMute}
           onPause={handlePause}
           onSelectWeapon={handleSelectWeapon}
+          onInteract={handleMobileInteract}
+          onCycleRadio={handleMobileRadio}
         />
       )}
 

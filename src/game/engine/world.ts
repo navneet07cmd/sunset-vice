@@ -37,6 +37,13 @@ import {
 } from '../vehiclePhysics';
 import { WantedManager, isPositionOutOfCameraView } from '../wantedManager';
 import { HealthComponent, WEAPON_ORDER, WeaponSystem } from '../weapons';
+import {
+  clearMobileEdgeTriggers,
+  createEmptyMobileInput,
+  mergeDrivingInputs,
+  resetMobileInput,
+  type MobileInputState,
+} from '../mobileInput';
 import { SoundEngine } from './audio';
 import { buildCityEnvironment } from './cityBuilder';
 import {
@@ -236,6 +243,7 @@ export class SunsetViceWorld {
   private mouseDragLook = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private mobileInput: MobileInputState = createEmptyMobileInput();
 
   // Loop & Throttling
   private frameId = 0;
@@ -716,6 +724,74 @@ export class SunsetViceWorld {
     }
   }
 
+  // ==================== MOBILE TOUCH INPUT API ====================
+  public setMobileMove(x: number, y: number, sprinting: boolean): void {
+    this.mobileInput.moveX = x;
+    this.mobileInput.moveY = y;
+    this.mobileInput.sprinting = sprinting;
+  }
+
+  public applyTouchLook(dx: number, dy: number): void {
+    if (this.phase !== 'playing') return;
+    const sens = this.isAiming ? 0.0038 : 0.0058;
+    this.camYaw -= dx * sens;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * sens, -0.25, 0.92);
+  }
+
+  public setMobileFire(held: boolean): void {
+    if (held) {
+      this.sound.unlock();
+      if (!this.mobileInput.fireHeld) {
+        this.mobileInput.fireJustPressed = true;
+      }
+    }
+    this.mobileInput.fireHeld = held;
+  }
+
+  public toggleMobileAim(): void {
+    if (this.phase !== 'playing' || this.playerMode !== 'on_foot') return;
+    this.sound.unlock();
+    this.mobileInput.aimToggled = !this.mobileInput.aimToggled;
+    this.isAiming = this.mobileInput.aimToggled || this.mouseRightHeld || this.keysHeld.has('KeyC');
+    this.emitHudSnapshot();
+  }
+
+  public triggerMobileJump(): void {
+    if (this.phase !== 'playing' || this.playerMode !== 'on_foot') return;
+    this.sound.unlock();
+    this.mobileInput.jumpJustPressed = true;
+  }
+
+  public triggerMobileReload(): void {
+    if (this.phase !== 'playing' || this.playerMode !== 'on_foot') return;
+    this.sound.unlock();
+    this.mobileInput.reloadJustPressed = true;
+  }
+
+  public triggerMobileInteract(): void {
+    if (this.phase !== 'playing') return;
+    this.sound.unlock();
+    this.mobileInput.interactJustPressed = true;
+  }
+
+  public triggerMobileRadio(): void {
+    if (this.phase !== 'playing' || this.playerMode !== 'driving') return;
+    this.sound.unlock();
+    this.mobileInput.radioJustPressed = true;
+  }
+
+  public setMobileDriving(
+    control: 'throttle' | 'brake' | 'steerLeft' | 'steerRight' | 'handbrake',
+    held: boolean,
+  ): void {
+    if (held) this.sound.unlock();
+    if (control === 'throttle') this.mobileInput.throttleHeld = held;
+    else if (control === 'brake') this.mobileInput.brakeHeld = held;
+    else if (control === 'steerLeft') this.mobileInput.steerLeftHeld = held;
+    else if (control === 'steerRight') this.mobileInput.steerRightHeld = held;
+    else if (control === 'handbrake') this.mobileInput.handbrakeHeld = held;
+  }
+
   private setPhase(next: GamePhase): void {
     this.phase = next;
     document.body.dataset.state = next;
@@ -730,6 +806,7 @@ export class SunsetViceWorld {
     this.mouseLeftJustPressed = false;
     this.mouseRightHeld = false;
     this.mouseDragLook = false;
+    resetMobileInput(this.mobileInput);
   }
 
   private exitPointerLockSafe(): void {
@@ -937,6 +1014,7 @@ export class SunsetViceWorld {
     // Clear single-frame edge triggers after consuming them
     this.keysJustPressed.clear();
     this.mouseLeftJustPressed = false;
+    clearMobileEdgeTriggers(this.mobileInput);
 
     this.scheduleNextFrame();
   };
@@ -996,18 +1074,18 @@ export class SunsetViceWorld {
       if (this.keysJustPressed.has('Digit1')) this.selectWeapon('sidearm');
       if (this.keysJustPressed.has('Digit2')) this.selectWeapon('smg');
       if (this.keysJustPressed.has('Digit3')) this.selectWeapon('carbine');
-      if (this.keysJustPressed.has('KeyR')) {
+      if (this.keysJustPressed.has('KeyR') || this.mobileInput.reloadJustPressed) {
         if (this.weapons.startReload()) {
           this.sound.playReload();
         }
       }
-    } else if (this.keysJustPressed.has('KeyQ')) {
+    } else if (this.keysJustPressed.has('KeyQ') || this.mobileInput.radioJustPressed) {
       this.sound.cycleRadioStation();
       this.emitHudSnapshot();
     }
 
-    // Vehicle Enter / Exit interaction ('F')
-    if (this.keysJustPressed.has('KeyF')) {
+    // Vehicle Enter / Exit interaction ('F' or mobile tap)
+    if (this.keysJustPressed.has('KeyF') || this.mobileInput.interactJustPressed) {
       this.handleVehicleInteract();
     }
 
@@ -1058,26 +1136,30 @@ export class SunsetViceWorld {
     if (this.keysHeld.has('KeyQ')) this.camYaw += 2.1 * dt;
     if (this.keysHeld.has('KeyE')) this.camYaw -= 2.1 * dt;
 
-    // ADS state via Right-Click OR 'C' key fallback
-    this.isAiming = this.mouseRightHeld || this.keysHeld.has('KeyC');
+    // ADS state via Right-Click, 'C' key fallback, or mobile Aim toggle
+    this.isAiming =
+      this.mouseRightHeld || this.keysHeld.has('KeyC') || this.mobileInput.aimToggled;
 
-    let moveForward = 0;
-    let moveRight = 0;
+    let moveForward = this.mobileInput.moveY;
+    let moveRight = this.mobileInput.moveX;
     if (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp')) moveForward += 1;
     if (this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown')) moveForward -= 1;
     if (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight')) moveRight += 1;
     if (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft')) moveRight -= 1;
 
-    const inputLen = Math.hypot(moveForward, moveRight);
+    const rawLen = Math.hypot(moveForward, moveRight);
+    const inputScale = Math.min(1, rawLen);
     const sprinting =
-      (this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight')) &&
+      (this.keysHeld.has('ShiftLeft') ||
+        this.keysHeld.has('ShiftRight') ||
+        this.mobileInput.sprinting) &&
       !this.isAiming &&
-      inputLen > 0.1;
-    const maxSpeed = this.isAiming ? 3.8 : sprinting ? 10.4 : 6.2;
+      rawLen > 0.1;
+    const maxSpeed = (this.isAiming ? 3.8 : sprinting ? 10.4 : 6.2) * inputScale;
 
-    if (inputLen > 0.05) {
-      moveForward /= inputLen;
-      moveRight /= inputLen;
+    if (rawLen > 0.05) {
+      moveForward /= rawLen;
+      moveRight /= rawLen;
 
       // Camera basis in XZ (camYaw = 0 looks along -Z)
       const camFwdX = -Math.sin(this.camYaw);
@@ -1109,7 +1191,7 @@ export class SunsetViceWorld {
     }
 
     // Jump with coyote time & input buffer
-    if (this.keysJustPressed.has('Space')) {
+    if (this.keysJustPressed.has('Space') || this.mobileInput.jumpJustPressed) {
       this.jumpBufferTimer = 0.12;
     } else if (this.jumpBufferTimer > 0) {
       this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
@@ -1345,6 +1427,11 @@ export class SunsetViceWorld {
       this.currentVehicle = target;
       this.playerMode = 'driving';
       this.isAiming = false;
+      this.mobileInput.aimToggled = false;
+      this.mobileInput.fireHeld = false;
+      this.mobileInput.moveX = 0;
+      this.mobileInput.moveY = 0;
+      this.mobileInput.sprinting = false;
       this.playerRig.group.visible = false;
       this.camYaw = target.body.yaw;
       this.sound.playCarDoor();
@@ -1365,6 +1452,11 @@ export class SunsetViceWorld {
 
       this.currentVehicle = null;
       this.playerMode = 'on_foot';
+      this.mobileInput.throttleHeld = false;
+      this.mobileInput.brakeHeld = false;
+      this.mobileInput.steerLeftHeld = false;
+      this.mobileInput.steerRightHeld = false;
+      this.mobileInput.handbrakeHeld = false;
       this.playerX = exitPos.x;
       this.playerZ = exitPos.z;
       this.playerY = groundHeightAt(this.playerX, this.playerZ);
@@ -1381,12 +1473,20 @@ export class SunsetViceWorld {
     const v = this.currentVehicle;
     if (!v) return;
 
-    const throttle = this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp') ? 1 : 0;
-    const brakeReverse = this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown') ? 1 : 0;
-    let steer = 0;
-    if (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft')) steer += 1;
-    if (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight')) steer -= 1;
-    const handbrake = this.keysHeld.has('Space');
+    const keyThrottle = this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp') ? 1 : 0;
+    const keyBrake = this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown') ? 1 : 0;
+    let keySteer = 0;
+    if (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft')) keySteer += 1;
+    if (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight')) keySteer -= 1;
+    const keyHandbrake = this.keysHeld.has('Space');
+
+    const { throttle, brakeReverse, steer, handbrake } = mergeDrivingInputs(
+      keyThrottle,
+      keyBrake,
+      keySteer,
+      keyHandbrake,
+      this.mobileInput,
+    );
 
     const res = stepVehiclePhysics(v.body, v.spec, { throttle, brakeReverse, steer, handbrake }, dt);
     v.braking = brakeReverse > 0 || handbrake;
@@ -1527,8 +1627,8 @@ export class SunsetViceWorld {
     const keyFire = this.keysHeld.has('KeyJ');
     const keyFireJust = this.keysJustPressed.has('KeyJ');
     const wantsFire = spec.automatic
-      ? this.mouseLeftHeld || keyFire
-      : this.mouseLeftJustPressed || keyFireJust;
+      ? this.mouseLeftHeld || keyFire || this.mobileInput.fireHeld
+      : this.mouseLeftJustPressed || keyFireJust || this.mobileInput.fireJustPressed;
 
     if (!wantsFire) return;
 
