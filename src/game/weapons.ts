@@ -1,0 +1,247 @@
+import type { WeaponId, WeaponSpec } from './types';
+
+export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
+  sidearm: {
+    id: 'sidearm',
+    keySlot: 1,
+    name: '9mm Sidearm',
+    role: 'Precise Semi-Auto',
+    damage: 34,
+    fireRate: 4.5,
+    magSize: 12,
+    maxReserve: 96,
+    reloadTime: 1.15,
+    hipSpread: 0.028,
+    adsSpread: 0.005,
+    range: 75,
+    recoilKick: 0.28,
+    automatic: false,
+  },
+  smg: {
+    id: 'smg',
+    keySlot: 2,
+    name: 'Micro SMG',
+    role: 'Rapid Close-Range',
+    damage: 19,
+    fireRate: 11.5,
+    magSize: 30,
+    maxReserve: 180,
+    reloadTime: 1.45,
+    hipSpread: 0.052,
+    adsSpread: 0.018,
+    range: 58,
+    recoilKick: 0.19,
+    automatic: true,
+  },
+  carbine: {
+    id: 'carbine',
+    keySlot: 3,
+    name: 'VCPD Carbine',
+    role: 'Heavy Tactical Rifle',
+    damage: 32,
+    fireRate: 7.2,
+    magSize: 24,
+    maxReserve: 144,
+    reloadTime: 1.75,
+    hipSpread: 0.036,
+    adsSpread: 0.007,
+    range: 95,
+    recoilKick: 0.34,
+    automatic: true,
+  },
+};
+
+export const WEAPON_ORDER: WeaponId[] = ['sidearm', 'smg', 'carbine'];
+
+export interface WeaponSlotState {
+  ammoInMag: number;
+  ammoReserve: number;
+}
+
+export class WeaponSystem {
+  public activeWeapon: WeaponId = 'sidearm';
+  public slots: Record<WeaponId, WeaponSlotState>;
+  public fireCooldown = 0;
+  public isReloading = false;
+  public reloadTimer = 0;
+  public muzzleFlashTimer = 0;
+  public bloomSpread = 0;
+
+  constructor() {
+    this.slots = this.createInitialSlots();
+  }
+
+  private createInitialSlots(): Record<WeaponId, WeaponSlotState> {
+    return {
+      sidearm: { ammoInMag: WEAPON_SPECS.sidearm.magSize, ammoReserve: WEAPON_SPECS.sidearm.maxReserve },
+      smg: { ammoInMag: WEAPON_SPECS.smg.magSize, ammoReserve: WEAPON_SPECS.smg.maxReserve },
+      carbine: { ammoInMag: WEAPON_SPECS.carbine.magSize, ammoReserve: WEAPON_SPECS.carbine.maxReserve },
+    };
+  }
+
+  public reset(): void {
+    this.activeWeapon = 'sidearm';
+    this.slots = this.createInitialSlots();
+    this.fireCooldown = 0;
+    this.isReloading = false;
+    this.reloadTimer = 0;
+    this.muzzleFlashTimer = 0;
+    this.bloomSpread = 0;
+  }
+
+  public getSpec(): WeaponSpec {
+    return WEAPON_SPECS[this.activeWeapon];
+  }
+
+  public getSlot(): WeaponSlotState {
+    return this.slots[this.activeWeapon];
+  }
+
+  public selectWeapon(id: WeaponId): boolean {
+    if (this.activeWeapon === id) return false;
+    this.activeWeapon = id;
+    this.isReloading = false;
+    this.reloadTimer = 0;
+    this.fireCooldown = 0.14;
+    return true;
+  }
+
+  public startReload(): boolean {
+    const spec = this.getSpec();
+    const slot = this.getSlot();
+    if (this.isReloading) return false;
+    if (slot.ammoInMag >= spec.magSize || slot.ammoReserve <= 0) return false;
+    this.isReloading = true;
+    this.reloadTimer = spec.reloadTime;
+    return true;
+  }
+
+  public tryFire(isAiming: boolean): { fired: boolean; dryFire: boolean; spread: number } {
+    if (this.isReloading || this.fireCooldown > 0) {
+      return { fired: false, dryFire: false, spread: 0 };
+    }
+    const spec = this.getSpec();
+    const slot = this.getSlot();
+
+    if (slot.ammoInMag <= 0) {
+      this.fireCooldown = 0.25;
+      if (slot.ammoReserve > 0) {
+        this.startReload();
+      }
+      return { fired: false, dryFire: true, spread: 0 };
+    }
+
+    slot.ammoInMag -= 1;
+    this.fireCooldown = 1 / spec.fireRate;
+    this.muzzleFlashTimer = 0.055;
+    const baseSpread = isAiming ? spec.adsSpread : spec.hipSpread;
+    const totalSpread = baseSpread + this.bloomSpread;
+    this.bloomSpread = Math.min(0.06, this.bloomSpread + spec.recoilKick * 0.045);
+
+    // Auto-start reload when mag hits zero and reserve exists
+    if (slot.ammoInMag === 0 && slot.ammoReserve > 0) {
+      this.startReload();
+    }
+
+    return { fired: true, dryFire: false, spread: totalSpread };
+  }
+
+  public update(dt: number): { reloadCompleted: boolean } {
+    if (this.fireCooldown > 0) {
+      this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    }
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
+    }
+    this.bloomSpread = Math.max(0, this.bloomSpread - dt * 0.14);
+
+    if (this.isReloading) {
+      this.reloadTimer -= dt;
+      if (this.reloadTimer <= 0) {
+        const spec = this.getSpec();
+        const slot = this.getSlot();
+        const needed = spec.magSize - slot.ammoInMag;
+        const transfer = Math.min(needed, slot.ammoReserve);
+        slot.ammoInMag += transfer;
+        slot.ammoReserve -= transfer;
+        this.isReloading = false;
+        this.reloadTimer = 0;
+        return { reloadCompleted: true };
+      }
+    }
+    return { reloadCompleted: false };
+  }
+
+  public getReloadProgress(): number {
+    if (!this.isReloading) return 0;
+    const spec = this.getSpec();
+    return Math.min(1, Math.max(0, 1 - this.reloadTimer / spec.reloadTime));
+  }
+}
+
+export class HealthComponent {
+  public hp: number;
+  public readonly maxHp: number;
+  public armor: number;
+  public readonly maxArmor: number;
+  public isDead = false;
+  public ragdollTriggered = false;
+  public hitFlashTimer = 0;
+  public deathImpulseX = 0;
+  public deathImpulseZ = 0;
+
+  constructor(maxHp = 100, maxArmor = 0) {
+    this.maxHp = maxHp;
+    this.hp = maxHp;
+    this.maxArmor = maxArmor;
+    this.armor = maxArmor;
+  }
+
+  public takeDamage(
+    amount: number,
+    impulseX = 0,
+    impulseZ = 0,
+  ): { appliedDamage: number; justDied: boolean } {
+    if (this.isDead || amount <= 0) {
+      return { appliedDamage: 0, justDied: false };
+    }
+
+    let remaining = amount;
+    if (this.armor > 0) {
+      const absorbed = Math.min(this.armor, remaining * 0.65);
+      this.armor = Math.max(0, this.armor - absorbed);
+      remaining -= absorbed;
+    }
+
+    const prevHp = this.hp;
+    this.hp = Math.max(0, this.hp - remaining);
+    this.hitFlashTimer = 0.085;
+
+    let justDied = false;
+    if (this.hp <= 0 && !this.isDead) {
+      this.isDead = true;
+      this.ragdollTriggered = true;
+      this.deathImpulseX = impulseX;
+      this.deathImpulseZ = impulseZ;
+      justDied = true;
+    }
+
+    return { appliedDamage: prevHp - this.hp, justDied };
+  }
+
+  public update(dt: number): void {
+    if (this.hitFlashTimer > 0) {
+      this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+    }
+  }
+
+  public reset(armor = this.maxArmor): void {
+    this.hp = this.maxHp;
+    this.armor = armor;
+    this.isDead = false;
+    this.ragdollTriggered = false;
+    this.hitFlashTimer = 0;
+    this.deathImpulseX = 0;
+    this.deathImpulseZ = 0;
+  }
+}

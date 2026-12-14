@@ -1,0 +1,431 @@
+import { useEffect, useState } from 'react';
+import type { HudSnapshot, WeaponId } from '../game/types';
+import { WEAPON_ORDER, WEAPON_SPECS } from '../game/weapons';
+import { Minimap } from './Minimap';
+
+interface GameHudProps {
+  hud: HudSnapshot;
+  onToggleMute: () => void;
+  onPause: () => void;
+  onSelectWeapon: (id: WeaponId) => void;
+}
+
+export function GameHud({ hud, onToggleMute, onPause, onSelectWeapon }: GameHudProps) {
+  // Trailing ghost health bar for clear damage impact feedback
+  const [ghostHealth, setGhostHealth] = useState(hud.health);
+
+  useEffect(() => {
+    if (hud.health >= ghostHealth) {
+      setGhostHealth(hud.health);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setGhostHealth(hud.health);
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [hud.health, ghostHealth]);
+
+  const hpPct = Math.max(0, Math.min(100, (hud.health / hud.maxHealth) * 100));
+  const ghostPct = Math.max(hpPct, Math.min(100, (ghostHealth / hud.maxHealth) * 100));
+  const armorPct = Math.max(0, Math.min(100, (hud.armor / hud.maxArmor) * 100));
+  const lowHp = hud.health > 0 && hud.health <= 32;
+
+  const reticleGap = Math.round(Math.min(26, Math.max(5, hud.crosshairSpread * 340)));
+
+  return (
+    <div className="fixed inset-0 z-10 pointer-events-none select-none overflow-hidden">
+      {/* Peripheral Critical Low-HP Vignette */}
+      {lowHp && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            boxShadow: 'inset 0 0 110px rgba(235, 38, 66, 0.58)',
+          }}
+        />
+      )}
+
+      {/* Top-Center Transient Police Dispatch Banner (only when active) */}
+      {hud.dispatchBanner && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 px-5 py-1.5 text-center"
+          style={{
+            backgroundColor: 'rgba(20, 14, 28, 0.88)',
+            borderTop: '2px solid #ff4d6d',
+            borderBottom: '2px solid #38bdf8',
+          }}
+        >
+          <span className="font-display text-lg tracking-wider text-[#fff4e6]">
+            {hud.dispatchBanner}
+          </span>
+        </div>
+      )}
+
+      {/* Exact (0,0) Center Dynamic Crosshair (On Foot) */}
+      {hud.playerMode === 'on_foot' && (
+        <div
+          className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+          aria-hidden="true"
+        >
+          {/* Center Dot */}
+          <div
+            className="w-1 h-1 rounded-full"
+            style={{
+              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+              boxShadow: '0 0 3px #0c0814',
+            }}
+          />
+          {/* 4 Spread Ticks */}
+          <div
+            className="absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5"
+            style={{
+              bottom: reticleGap,
+              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+              boxShadow: '0 0 2px #0c0814',
+            }}
+          />
+          <div
+            className="absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5"
+            style={{
+              top: reticleGap,
+              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+              boxShadow: '0 0 2px #0c0814',
+            }}
+          />
+          <div
+            className="absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5"
+            style={{
+              right: reticleGap,
+              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+              boxShadow: '0 0 2px #0c0814',
+            }}
+          />
+          <div
+            className="absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5"
+            style={{
+              left: reticleGap,
+              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+              boxShadow: '0 0 2px #0c0814',
+            }}
+          />
+
+          {/* Hit Marker X */}
+          {hud.hitMarkerTimer > 0 && (
+            <svg
+              viewBox="0 0 24 24"
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6"
+            >
+              <path
+                d="M5 5 L9.5 9.5 M19 5 L14.5 9.5 M5 19 L9.5 14.5 M19 19 L14.5 14.5"
+                stroke="#ff4d6d"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </svg>
+          )}
+
+          {/* Reload Bar directly beneath reticle */}
+          {hud.isReloading && (
+            <div className="absolute left-1/2 -translate-x-1/2 top-8 w-16 h-1.5 bg-[#191224] border border-[#ffd8a8]/60">
+              <div
+                className="h-full bg-[#ffd28e]"
+                style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TOP-RIGHT CLUSTER: Utility Icons + Wanted Stars + Score + Weapon/Ammo */}
+      <div className="fixed top-4 right-4 sm:top-5 sm:right-5 flex flex-col items-end gap-2">
+        {/* Unified Score + Utility + 5-Star Wanted Backing Plate for crisp readability over sunlit towers */}
+        <div
+          className="flex flex-col items-end gap-1.5 px-3.5 py-2.5"
+          style={{
+            backgroundColor: 'rgba(20, 14, 30, 0.84)',
+            borderRight: '3px solid #ffd28e',
+            borderRadius: 3,
+          }}
+        >
+          {/* Compact Utility Controls + Score Row */}
+          <div className="flex items-center gap-2.5">
+            <div className="text-right pr-1">
+              <div className="hud-kicker text-[#ffd28e]">SCORE</div>
+              <div
+                data-testid="hud-score"
+                className="font-display text-3xl leading-none hud-num text-[#fff7ed]"
+              >
+                ${hud.score.toLocaleString()}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={hud.muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
+              className="pointer-events-auto w-9 h-9 flex items-center justify-center cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'rgba(34, 24, 48, 0.92)',
+                border: '1.5px solid rgba(255, 208, 152, 0.45)',
+                borderRadius: 3,
+              }}
+            >
+              <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-[#fff4e6]" strokeWidth="2">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" fill="#fff4e6" />
+                {hud.muted ? (
+                  <path d="M22 9l-6 6M16 9l6 6" stroke="#ff5e84" strokeWidth="2.4" />
+                ) : (
+                  <path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14" stroke="#2ee5d5" />
+                )}
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Pause game (P)"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onPause();
+              }}
+              className="pointer-events-auto w-9 h-9 flex items-center justify-center cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'rgba(34, 24, 48, 0.92)',
+                border: '1.5px solid rgba(255, 208, 152, 0.45)',
+                borderRadius: 3,
+              }}
+            >
+              <svg viewBox="0 0 24 24" className="w-4 h-4 fill-[#fff4e6]">
+                <rect x="6" y="4" width="4" height="16" rx="1" />
+                <rect x="14" y="4" width="4" height="16" rx="1" />
+              </svg>
+            </button>
+          </div>
+
+          {/* 0-5 Star Wanted Level Indicator */}
+          <div
+            data-testid="wanted-stars"
+            data-stars={hud.wantedStars}
+            className="flex flex-col items-end gap-1"
+          >
+            <div className="flex items-center gap-1">
+              {[1, 2, 3, 4, 5].map((starIdx) => {
+                const active = starIdx <= hud.wantedStars;
+                return (
+                  <svg
+                    key={starIdx}
+                    viewBox="0 0 24 24"
+                    className="w-5 h-5"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M12 2.4l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.3l-5.9 3.2 1.2-6.6-4.8-4.6 6.6-.9L12 2.4z"
+                      fill={
+                        active
+                          ? hud.wantedEvading
+                            ? '#38bdf8'
+                            : '#ffbe3b'
+                          : 'rgba(255, 255, 255, 0.16)'
+                      }
+                      stroke="#100a1a"
+                      strokeWidth="1.8"
+                    />
+                  </svg>
+                );
+              })}
+            </div>
+            {hud.wantedEvading && (
+              <div className="flex items-center gap-2">
+                <span className="hud-kicker text-[#38bdf8]">EVADING</span>
+                <div className="w-16 h-1.5 bg-[#0f172a]">
+                  <div
+                    className="h-full bg-[#38bdf8]"
+                    style={{ width: `${Math.round(hud.wantedCooldownRatio * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Weapon & Ammo Cluster (On Foot) */}
+        {hud.playerMode === 'on_foot' && (
+          <div className="flex flex-col items-end gap-1.5 mt-1">
+            <div
+              className="px-3.5 py-2 text-right"
+              style={{
+                backgroundColor: 'rgba(22, 15, 32, 0.82)',
+                borderRight: '3px solid #ff5e84',
+                borderRadius: 3,
+              }}
+            >
+              <div className="hud-kicker text-[#ffd28e]">
+                {hud.weaponName} · {hud.weaponRole}
+              </div>
+              <div className="flex items-baseline justify-end gap-1.5 mt-0.5">
+                <span
+                  data-testid="ammo-mag"
+                  className="font-display text-3xl leading-none hud-num text-[#fff7ed]"
+                >
+                  {hud.isReloading ? 'RLD' : hud.ammoInMag}
+                </span>
+                <span className="font-display text-lg text-[#c7b8d6] hud-num">
+                  / {hud.ammoReserve}
+                </span>
+              </div>
+            </div>
+
+            {/* Compact Clickable 1-2-3 Weapon Slot Switcher */}
+            <div className="flex items-center gap-1">
+              {WEAPON_ORDER.map((id) => {
+                const spec = WEAPON_SPECS[id];
+                const selected = hud.weaponId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onSelectWeapon(id);
+                    }}
+                    className="pointer-events-auto px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider cursor-pointer"
+                    style={{
+                      backgroundColor: selected
+                        ? '#ff5e84'
+                        : 'rgba(22, 15, 32, 0.78)',
+                      color: selected ? '#fffaf5' : '#d5c6e0',
+                      border: selected
+                        ? '1px solid #ffd8a8'
+                        : '1px solid rgba(255, 208, 152, 0.25)',
+                      borderRadius: 2,
+                    }}
+                  >
+                    [{spec.keySlot}] {spec.id === 'sidearm' ? '9mm' : spec.id === 'smg' ? 'SMG' : 'Rifle'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* BOTTOM-LEFT CLUSTER: Real Minimap + Health & Armor Bars */}
+      <div className="fixed bottom-4 left-4 sm:bottom-5 sm:left-5 flex flex-col gap-2">
+        <Minimap
+          playerX={hud.playerX}
+          playerZ={hud.playerZ}
+          playerYaw={hud.playerYaw}
+          blips={hud.blips}
+          wantedStars={hud.wantedStars}
+        />
+
+        {/* Vitality & Armor Bars with Trailing Damage Ghost Bar */}
+        <div
+          className="flex flex-col gap-1.5 p-2"
+          style={{
+            width: 152,
+            backgroundColor: 'rgba(22, 15, 32, 0.86)',
+            border: '1.5px solid rgba(255, 194, 134, 0.35)',
+            borderRadius: 3,
+          }}
+        >
+          {/* Health Bar */}
+          <div>
+            <div className="flex justify-between items-center mb-0.5">
+              <span className="hud-kicker text-[#4ade80]">HP</span>
+              <span data-testid="hud-health" className="text-[11px] font-bold tabular-nums text-[#fff4e6]">
+                {hud.health}
+              </span>
+            </div>
+            <div className="relative h-2.5 w-full bg-[#120c1c] overflow-hidden">
+              <div
+                className="absolute inset-y-0 left-0 bg-[#ff5e84] transition-all duration-300"
+                style={{ width: `${ghostPct}%` }}
+              />
+              <div
+                className="absolute inset-y-0 left-0 transition-all duration-75"
+                style={{
+                  width: `${hpPct}%`,
+                  backgroundColor: lowHp ? '#ff3b5c' : '#22c55e',
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Armor Bar */}
+          <div>
+            <div className="flex justify-between items-center mb-0.5">
+              <span className="hud-kicker text-[#38bdf8]">ARMOR</span>
+              <span className="text-[11px] font-bold tabular-nums text-[#cbd5e1]">
+                {hud.armor}
+              </span>
+            </div>
+            <div className="relative h-2 w-full bg-[#120c1c] overflow-hidden">
+              <div
+                className="absolute inset-y-0 left-0 bg-[#38bdf8] transition-all duration-100"
+                style={{ width: `${armorPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* BOTTOM-CENTER CONTEXTUAL INTERACTION OR VEHICLE TELEMETRY */}
+      {hud.playerMode === 'on_foot' && hud.interactPrompt && (
+        <div
+          data-testid="interact-prompt"
+          className="fixed bottom-8 left-1/2 -translate-x-1/2 px-5 py-2 flex items-center gap-2.5"
+          style={{
+            backgroundColor: 'rgba(22, 15, 32, 0.9)',
+            border: '1.5px solid #2ee5d5',
+            borderRadius: 3,
+          }}
+        >
+          <span className="px-2 py-0.5 text-xs font-black bg-[#2ee5d5] text-[#140d20] rounded-xs">
+            F
+          </span>
+          <span className="font-display text-xl tracking-wider text-[#fff6eb]">
+            {hud.interactPrompt}
+          </span>
+        </div>
+      )}
+
+      {hud.playerMode === 'driving' && (
+        <div
+          data-testid="driving-hud"
+          className="fixed bottom-5 right-5 flex items-end gap-3 px-4 py-2.5"
+          style={{
+            backgroundColor: 'rgba(22, 15, 32, 0.88)',
+            borderBottom: '3px solid #2ee5d5',
+            borderRadius: 3,
+          }}
+        >
+          <div className="text-left pr-2 border-r border-white/15">
+            <div className="hud-kicker text-[#ffd28e]">{hud.vehicleName}</div>
+            <div className="text-xs font-semibold text-[#2ee5d5] mt-0.5">
+              [Q] {hud.radioStation}
+            </div>
+            <div className="text-[11px] text-[#cbbdd8] mt-0.5">
+              Space Drift · [F] Exit Left
+            </div>
+          </div>
+
+          <div className="flex items-baseline gap-2">
+            <span className="font-display text-4xl leading-none hud-num text-[#fff7ed]">
+              {hud.vehicleSpeedKmh}
+            </span>
+            <div className="flex flex-col items-start">
+              <span className="hud-kicker text-[#ffd28e]">KM/H</span>
+              <span className="text-xs font-extrabold text-[#ff5e84]">
+                {hud.vehicleDrifting ? 'DRIFT' : `GEAR ${hud.vehicleGear}`}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Sunset Vice",
+  "description": "An open-world 3D action sandbox with third-person movement, vehicle physics and carjacking, modular weapons with ragdoll KOs, a 5-star police wanted system, and a living city of traffic and pedestrians.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
