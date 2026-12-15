@@ -73,10 +73,46 @@ export function Minimap({
       ctx.strokeRect(bx, by, bw, bh);
     }
 
-    // Live Vehicle & Police Blips
+    // Live Vehicle, Police & Story Mission Blips
     for (const blip of blips) {
-      const bx = toMapX(blip.x);
-      const by = toMapY(blip.z);
+      let bx = toMapX(blip.x);
+      let by = toMapY(blip.z);
+
+      if (blip.kind === 'mission_waypoint' || blip.kind === 'mission_target') {
+        // Clamp mission blips to minimap perimeter so player always sees exact GPS bearing
+        const pad = 7;
+        const dx = bx - half;
+        const dy = by - half;
+        const maxOff = half - pad;
+        const maxComp = Math.max(Math.abs(dx), Math.abs(dy));
+        if (maxComp > maxOff) {
+          const clampScale = maxOff / maxComp;
+          bx = half + dx * clampScale;
+          by = half + dy * clampScale;
+        }
+
+        if (blip.kind === 'mission_waypoint') {
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = '#ffc83d';
+          ctx.strokeStyle = '#140e1e';
+          ctx.lineWidth = 1.6;
+          ctx.fillRect(-4.2, -4.2, 8.4, 8.4);
+          ctx.strokeRect(-4.2, -4.2, 8.4, 8.4);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = blip.alert ? '#ffbe0b' : '#ff385c';
+          ctx.beginPath();
+          ctx.arc(bx, by, blip.alert ? 4.5 : 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#140e1e';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+        continue;
+      }
+
       if (bx < 4 || bx > size - 4 || by < 4 || by > size - 4) continue;
 
       if (blip.kind === 'police') {

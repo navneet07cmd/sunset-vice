@@ -80,12 +80,17 @@ export function TitleScreen({ bestScore, touchControlsEnabled, onStart }: TitleS
           <rect x="102" y="166" width="166" height="5" fill="#2ee5d5" />
         </svg>
 
-        {/* Developer Credit */}
+        {/* Location & Developer Credit */}
         <div
-          className="mt-2 ml-1 text-xs sm:text-sm font-extrabold uppercase tracking-[0.26em] text-[#ffe2bc]"
+          className="mt-2 ml-1 flex flex-col gap-0.5"
           style={{ textShadow: '0 2px 6px rgba(10, 8, 16, 0.95)' }}
         >
-          DEVELOPED BY NAVNEET
+          <div className="text-xs sm:text-sm font-extrabold uppercase tracking-[0.22em] text-[#7dd3fc]">
+            JP GANGA PATH · PATNA
+          </div>
+          <div className="text-xs sm:text-sm font-extrabold uppercase tracking-[0.26em] text-[#ffe2bc]">
+            DEVELOPED BY NAVNEET
+          </div>
         </div>
 
         <div className="mt-6 flex items-center gap-4">

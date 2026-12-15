@@ -1,14 +1,24 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  ACTOR_POOL_CULL_DISTANCE_M,
+  PED_FLEE_SPEED_MPS,
+  computeTrafficTargetSpeed,
+  evaluateActorPoolState,
+  evaluatePedestrianThreat,
+  forwardBoxTraceObstacles,
+  isOverlappingRedLightTrigger,
+  pickRandomReachableSidewalkPoint,
+  sampleClosedSpline,
+  stepSmoothSpeed,
+  type ObstacleBoxCandidate,
+} from '../cityAiSystems';
 import {
   CITY_BUILDINGS,
   INTERSECTIONS,
-  ROAD_COORDS,
-  ROAD_HALF_WIDTH,
+  JP_GANGA_ROAD_SPLINES,
   SIDEWALK_LOOPS,
+  TRAFFIC_LIGHT_TRIGGER_BOXES,
   createTrafficLightController,
-  getIntersection,
-  getLanePoint,
   getLightColorForAxis,
   groundHeightAt,
   hasLineOfSight,
@@ -57,6 +67,7 @@ import {
 } from './models';
 import { ParticlePool } from './particles';
 import { createProceduralTexturePack, type ProceduralTexturePack } from './textures';
+import { StoryMissionManager, type MissionTargetSpawn } from '../storyMissions';
 
 interface VehicleEntity {
   id: string;
@@ -67,15 +78,13 @@ interface VehicleEntity {
   isPlayerOccupied: boolean;
   isAiTraffic: boolean;
   isPoliceCruiser: boolean;
-  // Traffic AI waypoint state
-  curIx: number;
-  curIz: number;
-  nextIx: number;
-  nextIz: number;
-  dirX: number;
-  dirZ: number;
+  // Closed-Loop Road Spline Traffic AI state (BP_TrafficCar + BP_RoadSpline)
+  splineIdx: number;
+  splineDistance: number;
+  currentSpeed: number;
   cruiseSpeed: number;
   braking: boolean;
+  pooledCulled: boolean;
   sirenPhase: number;
   deployedOfficer: boolean;
 }
@@ -91,12 +100,14 @@ interface PedestrianEntity {
   speed: number;
   walkPhase: number;
   loopIdx: number;
-  nodeIdx: number;
+  targetX: number;
+  targetZ: number;
   idleTimer: number;
   fleeTimer: number;
   fleeOriginX: number;
   fleeOriginZ: number;
   respawnTimer: number;
+  pooledCulled: boolean;
 }
 
 interface PoliceEntity {
@@ -114,6 +125,21 @@ interface PoliceEntity {
   windupTimer: number;
   fireCooldown: number;
   hasAttackToken: boolean;
+  deadCleanupTimer: number;
+}
+
+interface MissionEnemyEntity {
+  id: string;
+  label: string;
+  isBoss: boolean;
+  rig: HumanoidRig;
+  markerMesh: THREE.Mesh;
+  health: HealthComponent;
+  x: number;
+  z: number;
+  yaw: number;
+  walkPhase: number;
+  fireCooldown: number;
   deadCleanupTimer: number;
 }
 
@@ -178,6 +204,7 @@ export class SunsetViceWorld {
   private particles: ParticlePool;
   private sound = new SoundEngine();
   private wanted = WantedManager.getInstance();
+  private story = new StoryMissionManager();
   private weapons = new WeaponSystem();
   private trafficLights = createTrafficLightController();
   private trafficLightRigs: TrafficLightRig[] = [];
@@ -186,6 +213,9 @@ export class SunsetViceWorld {
   private raycaster = new THREE.Raycaster();
   private muzzlePointLight: THREE.PointLight;
   private sunLight: THREE.DirectionalLight;
+  private missionBeaconGroup: THREE.Group;
+  private missionBeaconDiamond: THREE.Mesh;
+  private missionBeaconRing: THREE.Mesh;
 
   // Game State Machine
   private phase: GamePhase = 'title';
@@ -215,6 +245,7 @@ export class SunsetViceWorld {
   private grounded = true;
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
+  private vehicleInteractCooldown = 0;
   private footstepTimer = 0;
   private currentVehicle: VehicleEntity | null = null;
 
@@ -232,6 +263,7 @@ export class SunsetViceWorld {
   private vehicles: VehicleEntity[] = [];
   private pedestrians: PedestrianEntity[] = [];
   private police: PoliceEntity[] = [];
+  private missionEnemies: MissionEnemyEntity[] = [];
   private entityCounter = 0;
 
   // Unified Input Hub (held vs edge-triggered justPressed)
@@ -299,10 +331,8 @@ export class SunsetViceWorld {
     // Calibrated real-world atmospheric sky dome (crisp azure zenith, coastal haze, subtle cirrus clouds, sun halo)
     const sunVec = this.addRealisticAtmosphericSky();
 
-    // Studio IBL environment map for authentic metallic car clearcoat & architectural glass reflections
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    // Outdoor coastal sky + sun + ground bounce IBL for photorealistic car clearcoat & glazing reflections
+    this.scene.environment = this.bakeOutdoorSkyEnvironment(sunVec);
 
     // 3. Camera
     this.camera = new THREE.PerspectiveCamera(58, width / height, 0.15, 520);
@@ -337,6 +367,36 @@ export class SunsetViceWorld {
     // Muzzle flash transient light
     this.muzzlePointLight = new THREE.PointLight(0xffd27d, 0, 12, 2);
     this.scene.add(this.muzzlePointLight);
+
+    // 3D Glowing Golden Story Mission Checkpoint Beacon
+    this.missionBeaconGroup = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffc83d,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+    });
+    this.missionBeaconRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.4, 32), ringMat);
+    this.missionBeaconRing.rotation.x = -Math.PI / 2;
+    this.missionBeaconRing.position.y = 0.22;
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffb703,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.55, 28, 20, 1, true), beamMat);
+    beam.position.y = 14;
+
+    const diamondMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+    this.missionBeaconDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 0), diamondMat);
+    this.missionBeaconDiamond.position.y = 4.6;
+
+    this.missionBeaconGroup.add(this.missionBeaconRing, beam, this.missionBeaconDiamond);
+    this.missionBeaconGroup.visible = false;
+    this.scene.add(this.missionBeaconGroup);
 
     // 5. Photorealistic PBR Textures, City Environment & Pooled Particles
     this.textures = createProceduralTexturePack(
@@ -484,56 +544,127 @@ export class SunsetViceWorld {
     return sunDir;
   }
 
+  private bakeOutdoorSkyEnvironment(sunDir: THREE.Vector3): THREE.Texture {
+    const envScene = new THREE.Scene();
+
+    // Sky/ground reflection sphere matching coastal azure sky & asphalt bounce
+    const envGeo = new THREE.SphereGeometry(40, 24, 16);
+    const envMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        uSunDir: { value: sunDir.clone().normalize() },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uSunDir;
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          vec3 skyCol;
+          if (d.y >= 0.0) {
+            vec3 horizon = vec3(0.84, 0.90, 0.96);
+            vec3 mid = vec3(0.45, 0.68, 0.90);
+            vec3 zenith = vec3(0.16, 0.42, 0.78);
+            skyCol = mix(horizon, mid, smoothstep(0.0, 0.30, d.y));
+            skyCol = mix(skyCol, zenith, smoothstep(0.25, 0.85, d.y));
+            // Bright soft sun specular reflection lobe on clearcoat & glass
+            float sunAmt = max(dot(d, uSunDir), 0.0);
+            skyCol += vec3(1.4, 1.25, 1.0) * pow(sunAmt, 16.0) * 1.1;
+            skyCol += vec3(2.8, 2.6, 2.2) * smoothstep(0.985, 0.998, sunAmt);
+          } else {
+            // Urban street & concrete ground bounce
+            vec3 horizon = vec3(0.58, 0.56, 0.53);
+            vec3 nadir = vec3(0.20, 0.21, 0.23);
+            skyCol = mix(horizon, nadir, smoothstep(0.0, -0.55, d.y));
+          }
+          gl_FragColor = vec4(skyCol, 1.0);
+        }
+      `,
+    });
+    const envSphere = new THREE.Mesh(envGeo, envMat);
+    envScene.add(envSphere);
+
+    // Subtle bright coastal cloud cards overhead for realistic curved automotive reflections
+    const cloudCardMat = new THREE.MeshBasicMaterial({ color: 0xf4f8fc, side: THREE.DoubleSide });
+    const cloudCardGeo = new THREE.PlaneGeometry(18, 7);
+    const cloudPositions: [number, number, number, number][] = [
+      [-14, 18, -10, 0.4],
+      [16, 20, -14, -0.5],
+      [6, 22, 14, 0.9],
+    ];
+    for (const [cx, cy, cz, ry] of cloudPositions) {
+      const card = new THREE.Mesh(cloudCardGeo, cloudCardMat);
+      card.position.set(cx, cy, cz);
+      card.rotation.set(Math.PI * 0.42, ry, 0);
+      envScene.add(card);
+    }
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envRT = pmrem.fromScene(envScene, 0.02);
+    pmrem.dispose();
+    envGeo.dispose();
+    envMat.dispose();
+    cloudCardGeo.dispose();
+    cloudCardMat.dispose();
+    return envRT.texture;
+  }
+
   private spawnInitialWorldEntities(): void {
     // Clear previous dynamic entities if resetting
     for (const v of this.vehicles) this.scene.remove(v.rig.group);
     for (const p of this.pedestrians) this.scene.remove(p.rig.group);
     for (const cop of this.police) this.scene.remove(cop.rig.group);
+    for (const me of this.missionEnemies) this.scene.remove(me.rig.group);
     this.vehicles = [];
     this.pedestrians = [];
     this.police = [];
+    this.missionEnemies = [];
 
     // 1. Two Hero Parked Vehicles with Realistic Metallic Automotive Clearcoat Finishes
     this.spawnVehicle('sports', 0xb31928, -6.8, 29.4, -Math.PI / 2, false, false); // Metallic Rosso Corsa Vice Turismo GT
     this.spawnVehicle('muscle', 0x254b6e, 16.5, 13.5, Math.PI, false, false); // Metallic Deep Cobalt Sabre Turbo
 
-    // 2. 8 Waypoint-Following AI Traffic Vehicles spread around the 4x4 grid
-    const trafficSeeds: [number, number, number, number, 'sedan' | 'muscle' | 'sports'][] = [
-      [0, 1, 1, 0, 'sedan'],
-      [2, 2, -1, 0, 'sedan'],
-      [1, 0, 0, 1, 'muscle'],
-      [2, 3, 0, -1, 'sedan'],
-      [3, 1, 0, 1, 'sports'],
-      [0, 2, 1, 0, 'sedan'],
-      [1, 3, 1, 0, 'muscle'],
-      [3, 2, -1, 0, 'sedan'],
+    // 2. 10 Closed-Loop Spline AI Traffic Vehicles across JP Ganga Path & Patna corridors
+    const splineSeeds: [number, number, 'sedan' | 'muscle' | 'sports'][] = [
+      [0, 0.06, 'sedan'],
+      [0, 0.28, 'muscle'],
+      [0, 0.52, 'sedan'],
+      [0, 0.78, 'sports'],
+      [1, 0.12, 'sedan'],
+      [1, 0.48, 'muscle'],
+      [1, 0.82, 'sedan'],
+      [2, 0.25, 'sedan'],
+      [2, 0.68, 'sports'],
+      [3, 0.35, 'muscle'],
     ];
 
-    trafficSeeds.forEach(([ix, iz, dx, dz, variant], idx) => {
-      const inter = getIntersection(ix, iz);
-      if (!inter) return;
-      const lanePt = getLanePoint(inter.x + dx * 12, inter.z + dz * 12, dx, dz);
-      const yaw = Math.atan2(-dx, -dz);
+    splineSeeds.forEach(([splineIdx, frac, variant], idx) => {
+      const spline = JP_GANGA_ROAD_SPLINES[splineIdx % JP_GANGA_ROAD_SPLINES.length];
+      const startDist = spline.totalLength * frac;
+      const sample = sampleClosedSpline(spline, startDist);
       const v = this.spawnVehicle(
         variant,
         TRAFFIC_COLORS[idx % TRAFFIC_COLORS.length],
-        lanePt.x,
-        lanePt.z,
-        yaw,
+        sample.x,
+        sample.z,
+        sample.yaw,
         true,
         false,
       );
-      v.curIx = ix;
-      v.curIz = iz;
-      v.dirX = dx;
-      v.dirZ = dz;
-      v.nextIx = Math.max(0, Math.min(ROAD_COORDS.length - 1, ix + dx));
-      v.nextIz = Math.max(0, Math.min(ROAD_COORDS.length - 1, iz + dz));
-      v.cruiseSpeed = variant === 'sports' ? 12.5 : variant === 'muscle' ? 11.2 : 9.8;
+      v.splineIdx = splineIdx % JP_GANGA_ROAD_SPLINES.length;
+      v.splineDistance = startDist;
+      v.cruiseSpeed = variant === 'sports' ? 12.2 : variant === 'muscle' ? 10.8 : 9.6;
+      v.currentSpeed = v.cruiseSpeed * 0.75;
     });
 
-    // 3. 18 Living Sidewalk Pedestrians across all 9 block sidewalk loops
-    for (let i = 0; i < 18; i++) {
+    // 3. 20 NavMesh Sidewalk Pedestrians wandering random reachable points across Patna blocks
+    for (let i = 0; i < 20; i++) {
       const loopIdx = i % SIDEWALK_LOOPS.length;
       const loop = SIDEWALK_LOOPS[loopIdx];
       const nodeIdx = i % loop.length;
@@ -541,6 +672,7 @@ export class SunsetViceWorld {
       const frac = 0.2 + ((i * 0.37) % 0.6);
       const px = loop[nodeIdx].x + (nextNode.x - loop[nodeIdx].x) * frac;
       const pz = loop[nodeIdx].z + (nextNode.z - loop[nodeIdx].z) * frac;
+      const goal = pickRandomReachableSidewalkPoint(px, pz, loop, 18.0);
       const rig = createHumanoidRig(
         'civilian',
         PED_PALETTES[i % PED_PALETTES.length],
@@ -556,16 +688,18 @@ export class SunsetViceWorld {
         state: 'wander',
         x: px,
         z: pz,
-        yaw: Math.atan2(-(nextNode.x - px), -(nextNode.z - pz)),
-        speed: 1.85 + (i % 4) * 0.22,
+        yaw: Math.atan2(-(goal.x - px), -(goal.z - pz)),
+        speed: 1.75 + (i % 4) * 0.2,
         walkPhase: i * 1.1,
         loopIdx,
-        nodeIdx: (nodeIdx + 1) % loop.length,
+        targetX: goal.x,
+        targetZ: goal.z,
         idleTimer: 0,
         fleeTimer: 0,
         fleeOriginX: 0,
         fleeOriginZ: 0,
         respawnTimer: 0,
+        pooledCulled: false,
       });
     }
   }
@@ -595,14 +729,12 @@ export class SunsetViceWorld {
       isPlayerOccupied: false,
       isAiTraffic,
       isPoliceCruiser,
-      curIx: 1,
-      curIz: 1,
-      nextIx: 2,
-      nextIz: 1,
-      dirX: 1,
-      dirZ: 0,
+      splineIdx: 0,
+      splineDistance: 0,
+      currentSpeed: 0,
       cruiseSpeed: 10.5,
       braking: false,
+      pooledCulled: false,
       sirenPhase: Math.random() * Math.PI * 2,
       deployedOfficer: false,
     };
@@ -612,6 +744,7 @@ export class SunsetViceWorld {
 
   private resetPlayerAndManagers(): void {
     this.wanted.reset();
+    this.story.reset();
     this.weapons.reset();
     this.playerHealth.reset(50);
 
@@ -1084,8 +1217,15 @@ export class SunsetViceWorld {
       this.emitHudSnapshot();
     }
 
-    // Vehicle Enter / Exit interaction ('F' or mobile tap)
-    if (this.keysJustPressed.has('KeyF') || this.mobileInput.interactJustPressed) {
+    if (this.vehicleInteractCooldown > 0) {
+      this.vehicleInteractCooldown = Math.max(0, this.vehicleInteractCooldown - dt);
+    }
+
+    // Vehicle Enter / Exit interaction ('F' or mobile tap) with 0.2s cooldown gate
+    if (
+      (this.keysJustPressed.has('KeyF') || this.mobileInput.interactJustPressed) &&
+      this.vehicleInteractCooldown <= 0
+    ) {
       this.handleVehicleInteract();
     }
 
@@ -1097,10 +1237,11 @@ export class SunsetViceWorld {
       this.updatePlayerDriving(dt);
     }
 
-    // Living City + Police Wanted AI
+    // Living City + Police Wanted AI + Story Campaign Missions
     this.updateTrafficVehicles(dt);
     this.updatePedestrians(dt);
     this.updateWantedAndPolice(dt);
+    this.updateStoryMissions(dt);
     this.updateCameraRig(dt);
     this.updatePlayerVisual(dt);
 
@@ -1434,6 +1575,7 @@ export class SunsetViceWorld {
       this.mobileInput.sprinting = false;
       this.playerRig.group.visible = false;
       this.camYaw = target.body.yaw;
+      this.vehicleInteractCooldown = 0.2;
       this.sound.playCarDoor();
       document.body.dataset.mode = 'driving';
 
@@ -1463,6 +1605,7 @@ export class SunsetViceWorld {
       this.playerVy = 0;
       this.playerYaw = v.body.yaw;
       this.playerRig.group.visible = true;
+      this.vehicleInteractCooldown = 0.2;
       this.sound.playCarDoor();
       document.body.dataset.mode = 'on_foot';
       this.emitHudSnapshot();
@@ -1576,6 +1719,21 @@ export class SunsetViceWorld {
           }
         }
       }
+      for (const me of this.missionEnemies) {
+        if (me.health.isDead) continue;
+        const dist = Math.hypot(me.x - v.body.x, me.z - v.body.z);
+        if (dist < 2.35) {
+          const ko = me.health.takeDamage(me.isBoss ? 85 : 120, v.body.vx * 0.5, v.body.vz * 0.5);
+          this.particles.spawnBurst(me.x, 1.0, me.z, 14, 0xf59e0b, 5.5, 0.75, 0.4, 12);
+          if (ko.justDied) {
+            me.markerMesh.visible = false;
+            this.takedowns++;
+            this.addScore(me.isBoss ? 1000 : 300);
+            this.hitstopTimer = 0.05;
+            this.sound.playHitMarker(true);
+          }
+        }
+      }
     }
 
     this.syncVehicleMesh(v, dt);
@@ -1655,9 +1813,12 @@ export class SunsetViceWorld {
     this.raycaster.setFromCamera(_ndcCenter, this.camera);
     this.raycaster.far = spec.range;
 
-    // Collect live hit proxies (Pedestrians, Police, Vehicles, Buildings)
+    // Collect live hit proxies (Pedestrians, Police, Mission Syndicate Enemies, Vehicles, Buildings)
     const targetMeshes: THREE.Object3D[] = [...this.solidHitMeshes];
-    const proxyMap = new Map<THREE.Object3D, { kind: 'ped' | 'police' | 'vehicle'; ref: unknown }>();
+    const proxyMap = new Map<
+      THREE.Object3D,
+      { kind: 'ped' | 'police' | 'mission_enemy' | 'vehicle'; ref: unknown }
+    >();
 
     for (const ped of this.pedestrians) {
       if (ped.health.isDead) continue;
@@ -1668,6 +1829,11 @@ export class SunsetViceWorld {
       if (cop.health.isDead) continue;
       targetMeshes.push(cop.rig.hitProxy);
       proxyMap.set(cop.rig.hitProxy, { kind: 'police', ref: cop });
+    }
+    for (const me of this.missionEnemies) {
+      if (me.health.isDead) continue;
+      targetMeshes.push(me.rig.hitProxy);
+      proxyMap.set(me.rig.hitProxy, { kind: 'mission_enemy', ref: me });
     }
     for (const veh of this.vehicles) {
       for (const hm of veh.rig.hitMeshes) {
@@ -1729,6 +1895,20 @@ export class SunsetViceWorld {
           this.triggerCrime('kill_police');
         } else {
           this.triggerCrime('damage_police');
+        }
+      } else if (mapped?.kind === 'mission_enemy') {
+        const me = mapped.ref as MissionEnemyEntity;
+        const impX = this.raycaster.ray.direction.x * 5;
+        const impZ = this.raycaster.ray.direction.z * 5;
+        const dmg = me.health.takeDamage(spec.damage, impX, impZ);
+        this.hitMarkerTimer = 0.18;
+        this.sound.playHitMarker(dmg.justDied);
+        this.particles.spawnBurst(hit.point.x, hit.point.y, hit.point.z, dmg.justDied ? 18 : 8, 0xfbbf24, 5.4, 0.75, 0.4, 10);
+        if (dmg.justDied) {
+          me.markerMesh.visible = false;
+          this.takedowns++;
+          this.addScore(me.isBoss ? 1000 : 300);
+          this.hitstopTimer = 0.055;
         }
       } else if (mapped?.kind === 'vehicle') {
         this.hitMarkerTimer = 0.1;
@@ -2118,98 +2298,102 @@ export class SunsetViceWorld {
         continue;
       }
 
-      // Waypoint-Based Traffic AI
-      const targetInter = getIntersection(v.nextIx, v.nextIz);
-      if (!targetInter) continue;
-      const laneTarget = getLanePoint(targetInter.x, targetInter.z, v.dirX, v.dirZ);
+      // Closed-Loop Spline Traffic AI (BP_TrafficCar + BP_RoadSpline) with 150m/15,000-unit Distance Pooling
+      const poolState = evaluateActorPoolState(
+        v.body.x,
+        v.body.z,
+        this.playerX,
+        this.playerZ,
+        ACTOR_POOL_CULL_DISTANCE_M,
+      );
+      v.pooledCulled = !poolState.active;
+      v.rig.group.visible = poolState.active;
 
-      const dx = laneTarget.x - v.body.x;
-      const dz = laneTarget.z - v.body.z;
-      const distToNode = Math.hypot(dx, dz);
+      const spline = JP_GANGA_ROAD_SPLINES[v.splineIdx];
+      const curSample = sampleClosedSpline(spline, v.splineDistance);
 
-      if (distToNode < 4.5) {
-        // Pick next connected road intersection (prefer straight or gentle turn, avoid U-turn)
-        v.curIx = v.nextIx;
-        v.curIz = v.nextIz;
-        const dirs: [number, number][] = [
-          [1, 0],
-          [-1, 0],
-          [0, 1],
-          [0, -1],
-        ];
-        const valid = dirs.filter(([cx, cz]) => {
-          if (cx === -v.dirX && cz === -v.dirZ) return false; // no instant U-turn
-          const nx = v.curIx + cx;
-          const nz = v.curIz + cz;
-          return nx >= 0 && nx < ROAD_COORDS.length && nz >= 0 && nz < ROAD_COORDS.length;
+      // Skip expensive forward box trace while culled out of range (lightweight VRAM/CPU pooling)
+      if (!poolState.active) {
+        v.splineDistance = (v.splineDistance + v.cruiseSpeed * 0.5 * dt) % spline.totalLength;
+        const farSample = sampleClosedSpline(spline, v.splineDistance);
+        v.body.x = farSample.x;
+        v.body.z = farSample.z;
+        v.body.yaw = farSample.yaw;
+        continue;
+      }
+
+      // 1. Red Traffic-Light Trigger Box Overlap Check (BP_TrafficLightTrigger)
+      const nsLight = getLightColorForAxis(this.trafficLights.phase, 'ns');
+      const ewLight = getLightColorForAxis(this.trafficLights.phase, 'ew');
+      const inRedLight = isOverlappingRedLightTrigger(
+        v.body.x,
+        v.body.z,
+        curSample.dirX,
+        curSample.dirZ,
+        nsLight,
+        ewLight,
+        TRAFFIC_LIGHT_TRIGGER_BOXES,
+      );
+
+      // 2. Forward Box Trace By Channel (600 UE units equivalent) against player & other traffic cars
+      const obstacles: ObstacleBoxCandidate[] = [
+        { x: this.playerX, z: this.playerZ, radius: this.playerMode === 'driving' ? 2.1 : 0.75 },
+      ];
+      for (const other of this.vehicles) {
+        if (other === v || other.pooledCulled) continue;
+        obstacles.push({
+          x: other.body.x,
+          z: other.body.z,
+          radius: other.spec.collisionRadius,
         });
-        const straight = valid.find(([cx, cz]) => cx === v.dirX && cz === v.dirZ);
-        const pick =
-          straight && Math.random() < 0.62
-            ? straight
-            : valid[Math.floor(Math.random() * valid.length)] || [-v.dirX, -v.dirZ];
-        v.dirX = pick[0];
-        v.dirZ = pick[1];
-        v.nextIx = v.curIx + v.dirX;
-        v.nextIz = v.curIz + v.dirZ;
       }
+      const bumperX = v.body.x + curSample.dirX * 2.1;
+      const bumperZ = v.body.z + curSample.dirZ * 2.1;
+      const obstacleDist = forwardBoxTraceObstacles(
+        bumperX,
+        bumperZ,
+        curSample.dirX,
+        curSample.dirZ,
+        obstacles,
+      );
 
-      // 1. Red / Yellow Traffic Light Trigger Check (stop right before crosswalk)
-      const axis: 'ns' | 'ew' = Math.abs(v.dirZ) > 0.5 ? 'ns' : 'ew';
-      const lightColor = getLightColorForAxis(this.trafficLights.phase, axis);
-      let mustStop = false;
-      if (lightColor !== 'green' && distToNode > ROAD_HALF_WIDTH + 0.5 && distToNode < ROAD_HALF_WIDTH + 9.5) {
-        mustStop = true;
-      }
+      // 3. Smooth deceleration/acceleration (FInterpTo equivalent) + closed-loop spline advance
+      const targetSpeed = computeTrafficTargetSpeed(v.cruiseSpeed, inRedLight, obstacleDist);
+      v.currentSpeed = stepSmoothSpeed(v.currentSpeed, targetSpeed, dt);
+      v.braking = targetSpeed < v.currentSpeed - 0.5 || inRedLight || obstacleDist !== null;
 
-      // 2. Forward Raycast / Proximity Cone Check against other cars & player
-      const fwdX = -Math.sin(v.body.yaw);
-      const fwdZ = -Math.cos(v.body.yaw);
+      v.splineDistance = (v.splineDistance + v.currentSpeed * dt) % spline.totalLength;
+      const nextSample = sampleClosedSpline(spline, v.splineDistance);
+      const yawDelta = angleDiff(nextSample.yaw, v.body.yaw);
 
-      if (!mustStop) {
-        // Check player in front
-        const px = this.playerX - v.body.x;
-        const pz = this.playerZ - v.body.z;
-        const pAhead = px * fwdX + pz * fwdZ;
-        const pSide = Math.abs(px * -fwdZ + pz * fwdX);
-        if (pAhead > 1.5 && pAhead < 10.5 && pSide < 2.2) {
-          mustStop = true;
-        }
-      }
+      v.body.x = nextSample.x;
+      v.body.z = nextSample.z;
+      v.body.yaw += yawDelta * (1 - Math.exp(-12 * dt));
+      v.body.vx = nextSample.dirX * v.currentSpeed;
+      v.body.vz = nextSample.dirZ * v.currentSpeed;
+      v.body.forwardSpeed = v.currentSpeed;
+      v.body.lateralSpeed = 0;
+      v.body.steerAngle = THREE.MathUtils.clamp(yawDelta * 2.2, -0.45, 0.45);
+      v.body.wheelSpin += (v.currentSpeed * dt) / 0.36;
 
-      if (!mustStop) {
-        for (const other of this.vehicles) {
-          if (other === v) continue;
-          const ox = other.body.x - v.body.x;
-          const oz = other.body.z - v.body.z;
-          const ahead = ox * fwdX + oz * fwdZ;
-          const side = Math.abs(ox * -fwdZ + oz * fwdX);
-          if (ahead > 2.2 && ahead < 11.5 && side < 2.35) {
-            mustStop = true;
-            break;
-          }
-        }
-      }
-
-      const desiredYaw = Math.atan2(-dx, -dz);
-      const yawErr = angleDiff(desiredYaw, v.body.yaw);
-      const steer = THREE.MathUtils.clamp(yawErr * 2.4, -1, 1);
-      const throttle = mustStop ? 0 : v.body.forwardSpeed < v.cruiseSpeed ? 0.65 : 0;
-      const brake = mustStop && v.body.forwardSpeed > 0.35 ? 1.0 : 0;
-
-      stepVehiclePhysics(v.body, v.spec, { throttle, brakeReverse: brake, steer, handbrake: false }, dt);
-      v.braking = mustStop;
       this.syncVehicleMesh(v, dt);
     }
   }
 
   private alertNearbyPedestrians(originX: number, originZ: number, radius: number): void {
-    const rSq = radius * radius;
     for (const ped of this.pedestrians) {
-      if (ped.health.isDead) continue;
-      const dx = ped.x - originX;
-      const dz = ped.z - originZ;
-      if (dx * dx + dz * dz < rSq) {
+      if (ped.health.isDead || ped.pooledCulled) continue;
+      const evalRes = evaluatePedestrianThreat(
+        ped.x,
+        ped.z,
+        originX,
+        originZ,
+        0,
+        true,
+        undefined,
+        radius,
+      );
+      if (evalRes.shouldFlee) {
         ped.state = 'flee';
         ped.fleeTimer = 8.0;
         ped.fleeOriginX = originX;
@@ -2219,7 +2403,26 @@ export class SunsetViceWorld {
   }
 
   private updatePedestrians(dt: number): void {
+    const playerVehicleSpeed =
+      this.playerMode === 'driving' && this.currentVehicle
+        ? Math.hypot(this.currentVehicle.body.vx, this.currentVehicle.body.vz)
+        : 0;
+
     for (const ped of this.pedestrians) {
+      // Lightweight distance pooling / visibility culling beyond 150m (15,000 UE units)
+      const poolState = evaluateActorPoolState(
+        ped.x,
+        ped.z,
+        this.playerX,
+        this.playerZ,
+        ACTOR_POOL_CULL_DISTANCE_M,
+      );
+      ped.pooledCulled = !poolState.active;
+      ped.rig.group.visible = poolState.active;
+      if (!poolState.active) {
+        continue;
+      }
+
       ped.health.update(dt);
 
       if (ped.health.isDead) {
@@ -2237,7 +2440,7 @@ export class SunsetViceWorld {
           ped.health.deathImpulseX,
           ped.health.deathImpulseZ,
         );
-        // Respawn civilian out of sight after 18s so the city stays lively
+        // Recycle pedestrian out of sight after 18s (zero allocation pooling)
         if (ped.respawnTimer > 18) {
           const loop = SIDEWALK_LOOPS[ped.loopIdx];
           const pt = loop[0];
@@ -2246,6 +2449,9 @@ export class SunsetViceWorld {
             ped.state = 'wander';
             ped.x = pt.x;
             ped.z = pt.z;
+            const nextGoal = pickRandomReachableSidewalkPoint(pt.x, pt.z, loop, 18.0);
+            ped.targetX = nextGoal.x;
+            ped.targetZ = nextGoal.z;
             ped.respawnTimer = 0;
             ped.rig.ragdollTimer = 0;
             ped.rig.ragdollPitch = 0;
@@ -2255,12 +2461,30 @@ export class SunsetViceWorld {
         continue;
       }
 
+      // Speeding player vehicle threat detection within 800-unit equivalent radius
+      if (ped.state !== 'flee' && playerVehicleSpeed > 0) {
+        const threat = evaluatePedestrianThreat(
+          ped.x,
+          ped.z,
+          this.playerX,
+          this.playerZ,
+          playerVehicleSpeed,
+          false,
+        );
+        if (threat.shouldFlee) {
+          ped.state = 'flee';
+          ped.fleeTimer = 7.5;
+          ped.fleeOriginX = this.playerX;
+          ped.fleeOriginZ = this.playerZ;
+        }
+      }
+
       if (ped.state === 'flee') {
         ped.fleeTimer -= dt;
         const awayX = ped.x - ped.fleeOriginX;
         const awayZ = ped.z - ped.fleeOriginZ;
         const len = Math.hypot(awayX, awayZ) || 1;
-        const runSpd = 6.2;
+        const runSpd = PED_FLEE_SPEED_MPS;
         ped.x += (awayX / len) * runSpd * dt;
         ped.z += (awayZ / len) * runSpd * dt;
         const resolved = resolveCircleBuildings(ped.x, ped.z, 0.45);
@@ -2277,13 +2501,16 @@ export class SunsetViceWorld {
 
         if (ped.fleeTimer <= 0) {
           ped.state = 'wander';
+          const loop = SIDEWALK_LOOPS[ped.loopIdx];
+          const nextGoal = pickRandomReachableSidewalkPoint(ped.x, ped.z, loop, 18.0);
+          ped.targetX = nextGoal.x;
+          ped.targetZ = nextGoal.z;
         }
         continue;
       }
 
       if (ped.state === 'idle') {
         ped.idleTimer -= dt;
-        // Subtle head look-around idle animation
         ped.rig.headGroup.rotation.y = Math.sin(this.elapsedTime * 1.8 + ped.walkPhase) * 0.35;
         updateHumanoidPose(ped.rig, dt, 0, ped.walkPhase, false, false, false, ped.health.hitFlashTimer);
         if (ped.idleTimer <= 0) {
@@ -2293,18 +2520,19 @@ export class SunsetViceWorld {
         continue;
       }
 
-      // 'wander' along sidewalk NavMesh loop
-      const loop = SIDEWALK_LOOPS[ped.loopIdx];
-      const goal = loop[ped.nodeIdx];
-      const dx = goal.x - ped.x;
-      const dz = goal.z - ped.z;
+      // 'wander' toward random reachable sidewalk NavMesh point (GetRandomReachablePointInRadius)
+      const dx = ped.targetX - ped.x;
+      const dz = ped.targetZ - ped.z;
       const dist = Math.hypot(dx, dz);
 
       if (dist < 1.1) {
-        ped.nodeIdx = (ped.nodeIdx + 1) % loop.length;
-        if (Math.random() < 0.28) {
+        const loop = SIDEWALK_LOOPS[ped.loopIdx];
+        const nextGoal = pickRandomReachableSidewalkPoint(ped.x, ped.z, loop, 18.0);
+        ped.targetX = nextGoal.x;
+        ped.targetZ = nextGoal.z;
+        if (Math.random() < 0.32) {
           ped.state = 'idle';
-          ped.idleTimer = 1.8 + Math.random() * 2.2;
+          ped.idleTimer = 1.6 + Math.random() * 2.4;
         }
       } else {
         const dirX = dx / dist;
@@ -2357,10 +2585,191 @@ export class SunsetViceWorld {
     });
   }
 
+  // ==================== MODULE 6: PATNA STORY CAMPAIGN MISSIONS ====================
+  private spawnMissionTargets(spawns: MissionTargetSpawn[]): void {
+    for (const old of this.missionEnemies) {
+      this.scene.remove(old.rig.group);
+    }
+    this.missionEnemies = [];
+
+    for (const sp of spawns) {
+      const isBoss = Boolean(sp.isBoss);
+      const rig = createHumanoidRig(
+        isBoss ? 'swat' : 'officer',
+        isBoss
+          ? { jacket: 0x7f1d1d, pants: 0x18181b, skin: 0xcf9572, hair: 0x1c1917, accent: 0xfbbf24 }
+          : { jacket: 0x991b1b, pants: 0x1f2937, skin: 0xdca785, hair: 0x1c1917, accent: 0xf59e0b },
+        this.textures.contactShadowMap,
+        !this.isSoftwareGl,
+      );
+
+      // Floating amber/crimson diamond marker above Syndicate target head for clear readability
+      const markerMesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(isBoss ? 0.36 : 0.26, 0),
+        new THREE.MeshBasicMaterial({ color: isBoss ? 0xffbe0b : 0xff4d6d }),
+      );
+      markerMesh.position.set(0, 2.35, 0);
+      rig.group.add(markerMesh);
+      rig.group.position.set(sp.x, groundHeightAt(sp.x, sp.z), sp.z);
+      this.scene.add(rig.group);
+
+      this.missionEnemies.push({
+        id: `m_enemy_${++this.entityCounter}`,
+        label: sp.label,
+        isBoss,
+        rig,
+        markerMesh,
+        health: new HealthComponent(isBoss ? 180 : 75, isBoss ? 60 : 0),
+        x: sp.x,
+        z: sp.z,
+        yaw: Math.atan2(-(this.playerX - sp.x), -(this.playerZ - sp.z)),
+        walkPhase: 0,
+        fireCooldown: 1.0 + Math.random() * 0.6,
+        deadCleanupTimer: 0,
+      });
+    }
+  }
+
+  private updateStoryMissions(dt: number): void {
+    let aliveTargets = 0;
+
+    // Update active Syndicate mission enemies
+    for (let i = this.missionEnemies.length - 1; i >= 0; i--) {
+      const me = this.missionEnemies[i];
+      me.health.update(dt);
+
+      if (me.health.isDead) {
+        me.markerMesh.visible = false;
+        me.deadCleanupTimer += dt;
+        updateHumanoidPose(
+          me.rig,
+          dt,
+          0,
+          0,
+          false,
+          false,
+          true,
+          me.health.hitFlashTimer,
+          me.health.deathImpulseX,
+          me.health.deathImpulseZ,
+        );
+        if (me.deadCleanupTimer > 12) {
+          this.scene.remove(me.rig.group);
+          this.missionEnemies.splice(i, 1);
+        }
+        continue;
+      }
+
+      aliveTargets++;
+      me.markerMesh.rotation.y += dt * 3.4;
+      me.markerMesh.position.y = 2.32 + Math.sin(this.elapsedTime * 4.5 + i) * 0.14;
+
+      const dx = this.playerX - me.x;
+      const dz = this.playerZ - me.z;
+      const dist = Math.hypot(dx, dz);
+      const aimYaw = Math.atan2(-dx, -dz);
+      me.yaw += angleDiff(aimYaw, me.yaw) * (1 - Math.exp(-8 * dt));
+
+      const sees = dist < 34 && hasLineOfSight(me.x, me.z, this.playerX, this.playerZ);
+      let moveSpd = 0;
+      if (dist > 14 && dist < 44) {
+        const inv = 1 / (dist || 1);
+        moveSpd = me.isBoss ? 3.8 : 4.2;
+        me.x += dx * inv * moveSpd * dt;
+        me.z += dz * inv * moveSpd * dt;
+        const resolved = resolveCircleBuildings(me.x, me.z, 0.5);
+        me.x = resolved.x;
+        me.z = resolved.z;
+        me.walkPhase += moveSpd * dt * 2.1;
+      }
+
+      me.rig.group.position.set(me.x, groundHeightAt(me.x, me.z), me.z);
+      me.rig.group.rotation.y = me.yaw;
+      updateHumanoidPose(me.rig, dt, moveSpd, me.walkPhase, sees, false, false, me.health.hitFlashTimer);
+
+      if (sees && dist < 28) {
+        me.fireCooldown -= dt;
+        if (me.fireCooldown <= 0) {
+          me.fireCooldown = me.isBoss ? 1.05 : 1.55;
+          this.sound.playGunshot(me.isBoss ? 'carbine' : 'smg');
+          const startY = groundHeightAt(me.x, me.z) + 1.4;
+          const hitChance = this.playerMode === 'driving' ? 0.26 : me.isBoss ? 0.5 : 0.36;
+          const didHit = Math.random() < hitChance;
+          const endX = this.playerX + (didHit ? 0 : (Math.random() * 2 - 1) * 2.2);
+          const endY = this.playerY + 1.1;
+          const endZ = this.playerZ + (didHit ? 0 : (Math.random() * 2 - 1) * 2.2);
+          this.particles.spawnTracer(me.x, startY, me.z, endX, endY, endZ, 0xffbe0b);
+          if (didHit && !this.playerHealth.isDead) {
+            const dmg = this.playerHealth.takeDamage(me.isBoss ? 13 : 9, this.playerX - me.x, this.playerZ - me.z);
+            this.sound.playPlayerHurt();
+            this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.24);
+            if (dmg.justDied) {
+              this.onPlayerDefeated();
+            }
+          }
+        }
+      }
+    }
+
+    const res = this.story.update({
+      dt,
+      playerX: this.playerX,
+      playerZ: this.playerZ,
+      isDriving: this.playerMode === 'driving',
+      wantedStars: this.wanted.stars,
+      activeMissionTargetsRemaining: aliveTargets,
+    });
+
+    if (res.spawnTargets) {
+      this.spawnMissionTargets(res.spawnTargets);
+    }
+
+    if (res.enforceMinWantedStars && this.wanted.stars < res.enforceMinWantedStars) {
+      while (this.wanted.stars < res.enforceMinWantedStars) {
+        this.wanted.reportCrime('steal_car', { x: this.playerX, z: this.playerZ });
+      }
+      this.sound.playDispatchChirp();
+    }
+
+    if (res.missionCompleted) {
+      if (res.rewardEarned > 0) this.addScore(res.rewardEarned);
+      if (res.refillArmor) {
+        this.playerHealth.armor = this.playerHealth.maxArmor;
+      }
+      this.sound.playDispatchChirp();
+      this.particles.spawnBurst(this.playerX, this.playerY + 1.5, this.playerZ, 18, 0xffd166, 6.5, 0.95, 0.75, 4);
+      this.emitHudSnapshot();
+    } else if (res.stepChanged) {
+      this.sound.playDispatchChirp();
+      this.emitHudSnapshot();
+    }
+
+    // Update 3D glowing golden checkpoint beacon
+    const step = this.story.getCurrentStep();
+    if (!this.story.campaignComplete && step?.targetPos && step.kind !== 'eliminate_targets') {
+      const tx = step.targetPos.x;
+      const tz = step.targetPos.z;
+      this.missionBeaconGroup.visible = true;
+      this.missionBeaconGroup.position.set(tx, groundHeightAt(tx, tz), tz);
+      const pulse = 1 + Math.sin(this.elapsedTime * 4.2) * 0.1;
+      this.missionBeaconRing.scale.set(pulse, pulse, 1);
+      this.missionBeaconDiamond.rotation.y += dt * 2.4;
+      this.missionBeaconDiamond.position.y = 4.6 + Math.sin(this.elapsedTime * 3.0) * 0.45;
+    } else {
+      this.missionBeaconGroup.visible = false;
+    }
+  }
+
   private emitHudSnapshot(): void {
     const spec = this.weapons.getSpec();
     const slot = this.weapons.getSlot();
     const nearCar = this.playerMode === 'on_foot' ? this.findNearestEnterableVehicle() : null;
+
+    let aliveMissionTargets = 0;
+    for (const me of this.missionEnemies) {
+      if (!me.health.isDead) aliveMissionTargets++;
+    }
+    const missionHud = this.story.getHudState(this.playerX, this.playerZ, aliveMissionTargets);
 
     const blips: MinimapBlip[] = [];
     for (const v of this.vehicles) {
@@ -2376,6 +2785,17 @@ export class SunsetViceWorld {
     for (const cop of this.police) {
       if (cop.health.isDead) continue;
       blips.push({ x: cop.x, z: cop.z, kind: 'police', alert: true });
+    }
+    for (const me of this.missionEnemies) {
+      if (me.health.isDead) continue;
+      blips.push({ x: me.x, z: me.z, kind: 'mission_target', alert: me.isBoss });
+    }
+    if (missionHud.targetPos && aliveMissionTargets === 0) {
+      blips.push({
+        x: missionHud.targetPos.x,
+        z: missionHud.targetPos.z,
+        kind: 'mission_waypoint',
+      });
     }
 
     const speedKmh = this.currentVehicle
@@ -2423,6 +2843,7 @@ export class SunsetViceWorld {
       playerZ: this.playerZ,
       playerYaw: this.playerYaw,
       blips,
+      mission: missionHud,
       gameOverReason: this.gameOverReason,
     });
   }

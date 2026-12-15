@@ -210,48 +210,70 @@ export function createVehicleRig(
     bodyGroup.add(whiteDoors, whiteRoof);
   }
 
-  // 2. Flush Recessed Tinted Windshield, Rear Fastback/Window & Side Cabin Windows
+  // 2. Crisp Flush-Mounted Tinted Windshield, Fastback Rear Glass & Side Cabin Windows
   const sideGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(width - 0.02, isSports ? 0.25 : 0.32, isSports ? 1.02 : 1.32),
+    new THREE.BoxGeometry(width + 0.02, isSports ? 0.24 : 0.31, isSports ? 0.94 : 1.28),
     autoGlassMat,
   );
   sideGlass.position.set(0, isSports ? 1.07 : 1.18, isSports ? 0.24 : 0.28);
   bodyGroup.add(sideGlass);
 
-  // Right-hand rule around +X: negative rotX tilts +Z (roof) UP and -Z (hood) DOWN to match A-pillar slope
+  // Offset slightly outward along A-pillar normal so glossy dark windshield sits cleanly above the clearcoat bevel
   const frontGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(width - 0.34, 0.05, isSports ? 0.7 : isMuscle ? 0.64 : 0.66),
+    new THREE.BoxGeometry(width - 0.3, 0.055, isSports ? 0.72 : isMuscle ? 0.66 : 0.68),
     autoGlassMat,
   );
   frontGlass.position.set(
     0,
-    isSports ? 1.08 : isMuscle ? 1.14 : 1.19,
-    isSports ? -0.53 : isMuscle ? -0.52 : -0.59,
+    isSports ? 1.125 : isMuscle ? 1.18 : 1.225,
+    isSports ? -0.57 : isMuscle ? -0.56 : -0.63,
   );
   frontGlass.rotation.x = isSports ? -0.54 : isMuscle ? -0.66 : -0.69;
   bodyGroup.add(frontGlass);
 
-  // Positive rotX tilts +Z (rear deck) DOWN and -Z (roof) UP to match C-pillar / fastback slope
+  // Offset slightly outward along C-pillar / fastback normal so rear tinted glass reads crisply
   const rearGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(width - 0.34, 0.05, isSports ? 0.88 : isMuscle ? 0.72 : 0.66),
+    new THREE.BoxGeometry(width - 0.32, 0.055, isSports ? 0.9 : isMuscle ? 0.74 : 0.68),
     autoGlassMat,
   );
   rearGlass.position.set(
     0,
-    isSports ? 1.11 : isMuscle ? 1.17 : 1.2,
-    isSports ? 1.24 : isMuscle ? 1.19 : 1.28,
+    isSports ? 1.155 : isMuscle ? 1.205 : 1.235,
+    isSports ? 1.27 : isMuscle ? 1.23 : 1.32,
   );
   rearGlass.rotation.x = isSports ? 0.35 : isMuscle ? 0.5 : 0.62;
   bodyGroup.add(rearGlass);
 
-  // 3. Front Grille, Lower Carbon Splitter & Side Mirrors
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(width * 0.54, 0.22, 0.12), darkTrimMat);
-  grille.position.set(0, 0.46, -length * 0.5 + 0.02);
-  const splitter = new THREE.Mesh(new THREE.BoxGeometry(width * 0.96, 0.1, 0.28), darkTrimMat);
+  // 3. Front Grille with Chrome Bar, Lower Carbon Splitter, Side Skirts & Side Mirrors
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(width * 0.56, 0.22, 0.12), darkTrimMat);
+  grille.position.set(0, 0.46, -length * 0.5 + 0.01);
+  const grilleBar = new THREE.Mesh(new THREE.BoxGeometry(width * 0.52, 0.035, 0.14), chromeMat);
+  grilleBar.position.set(0, 0.48, -length * 0.5);
+  const splitter = new THREE.Mesh(new THREE.BoxGeometry(width * 0.98, 0.09, 0.28), darkTrimMat);
   splitter.position.set(0, 0.25, -length * 0.5 + 0.06);
-  const diffuser = new THREE.Mesh(new THREE.BoxGeometry(width * 0.92, 0.18, 0.24), darkTrimMat);
+  const diffuser = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 0.18, 0.24), darkTrimMat);
   diffuser.position.set(0, 0.32, length * 0.5 - 0.02);
-  bodyGroup.add(grille, splitter, diffuser);
+  // Subtle lower rocker panels along flanks
+  const skirtGeo = new THREE.BoxGeometry(width + 0.03, 0.11, 2.05);
+  const sideSkirts = new THREE.Mesh(skirtGeo, darkTrimMat);
+  sideSkirts.position.set(0, 0.27, 0);
+  bodyGroup.add(grille, grilleBar, splitter, diffuser, sideSkirts);
+
+  // Dark sculpted wheel-arch housings framing each tire
+  const archGeo = new THREE.CylinderGeometry(0.41, 0.41, 0.18, 16, 1, false, 0, Math.PI);
+  archGeo.rotateZ(Math.PI / 2);
+  archGeo.rotateX(Math.PI / 2);
+  const archOffsets: [number, number][] = [
+    [-width * 0.46, -1.36],
+    [width * 0.46, -1.36],
+    [-width * 0.46, 1.34],
+    [width * 0.46, 1.34],
+  ];
+  for (const [ax, az] of archOffsets) {
+    const arch = new THREE.Mesh(archGeo, darkTrimMat);
+    arch.position.set(ax, 0.36, az);
+    bodyGroup.add(arch);
+  }
 
   const mirrorGeo = new THREE.BoxGeometry(0.18, 0.1, 0.14);
   const mL = new THREE.Mesh(mirrorGeo, paintMat);
@@ -777,7 +799,7 @@ export function createBuildingGroup(
     metalness: 0.12,
   });
 
-  // 1. Ground-floor Architectural Podium with Dark Reflective Lobby Glazing
+  // 1. Ground-floor Architectural Podium with Realistic Glazed Retail Storefronts
   const podiumH = Math.min(4.4, def.height * 0.34);
   const podium = new THREE.Mesh(
     new THREE.BoxGeometry(def.width + 0.36, podiumH, def.depth + 0.36),
@@ -787,22 +809,30 @@ export function createBuildingGroup(
   podium.receiveShadow = true;
   group.add(podium);
 
-  // Street-level recessed shopfront windows around podium
+  // World-scaled glazed retail storefront wrap (warm recessed interiors + mullions + glass reflection)
+  const sfMatEW = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: textures.storefrontMap,
+    roughness: 0.18,
+    metalness: 0.32,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
+  });
   const lobbyGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(def.width + 0.44, podiumH * 0.66, def.depth - 1.2),
-    autoGlassMat,
+    new THREE.BoxGeometry(def.width + 0.44, podiumH * 0.84, def.depth - 0.9),
+    sfMatEW,
   );
-  lobbyGlass.position.y = podiumH * 0.45;
+  lobbyGlass.position.y = podiumH * 0.46;
   const lobbyGlassEW = new THREE.Mesh(
-    new THREE.BoxGeometry(def.width - 1.2, podiumH * 0.66, def.depth + 0.44),
-    autoGlassMat,
+    new THREE.BoxGeometry(def.width - 0.9, podiumH * 0.84, def.depth + 0.44),
+    sfMatEW,
   );
-  lobbyGlassEW.position.y = podiumH * 0.45;
+  lobbyGlassEW.position.y = podiumH * 0.46;
   group.add(lobbyGlass, lobbyGlassEW);
 
   // Architectural canopy lip above ground floor
   const canopy = new THREE.Mesh(
-    new THREE.BoxGeometry(def.width + 0.9, 0.32, def.depth + 0.9),
+    new THREE.BoxGeometry(def.width + 0.9, 0.34, def.depth + 0.9),
     corniceMat,
   );
   canopy.position.y = podiumH + 0.12;
@@ -908,24 +938,34 @@ export function createBuildingGroup(
   return group;
 }
 
-const naturalFrondMat = new THREE.MeshStandardMaterial({
-  color: 0x3b6334,
-  roughness: 0.76,
-  metalness: 0.02,
-});
-const sunlitFrondMat = new THREE.MeshStandardMaterial({
-  color: 0x4f7841,
-  roughness: 0.72,
-  metalness: 0.02,
-});
 const coconutMat = new THREE.MeshStandardMaterial({ color: 0x543924, roughness: 0.88, metalness: 0.02 });
 
+// Gracefully curved & V-creased feathered palm frond card geometry (base at origin, arches outward along +Z)
+function createCurvedPalmFrondGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(1.75, 3.8, 2, 6);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i); // -0.875 .. +0.875
+    const y = pos.getY(i); // -1.9 (base) .. +1.9 (tip)
+    const t = (y + 1.9) / 3.8; // 0 at base, 1 at tip
+    const zOut = t * 3.8;
+    // Parabolic tropical arch: rises near base, droops gracefully toward tip, subtle V-crease across leaf width
+    const archY = Math.sin(t * Math.PI * 0.82) * 0.52 - t * t * 1.15 - Math.abs(x) * 0.18;
+    pos.setXYZ(i, x, archY, zOut);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const curvedFrondGeo = createCurvedPalmFrondGeometry();
+
 /**
- * Realistic curved coastal palm tree with ringed bark trunk, multi-segment arching fronds, and crown coconuts.
+ * Realistic curved coastal palm tree with ringed bark trunk, arched feathered alpha-cutout fronds, and crown coconuts.
  */
 export function createPalmTreeGroup(
   heightScale = 1,
   barkMap?: THREE.Texture,
+  frondMap?: THREE.Texture,
 ): THREE.Group {
   const g = new THREE.Group();
   const barkMat = new THREE.MeshStandardMaterial({
@@ -936,13 +976,13 @@ export function createPalmTreeGroup(
   });
 
   // 3-segment gently sweeping organic trunk
-  const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.31, 2.5 * heightScale, 9), barkMat);
+  const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.31, 2.5 * heightScale, 10), barkMat);
   seg1.position.set(0, 1.25 * heightScale, 0);
   seg1.rotation.z = 0.05;
-  const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 2.5 * heightScale, 9), barkMat);
+  const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 2.5 * heightScale, 10), barkMat);
   seg2.position.set(-0.15, 3.65 * heightScale, 0);
   seg2.rotation.z = 0.1;
-  const seg3 = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 2.2 * heightScale, 9), barkMat);
+  const seg3 = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 2.2 * heightScale, 10), barkMat);
   seg3.position.set(-0.38, 5.85 * heightScale, 0);
   seg3.rotation.z = 0.14;
   g.add(seg1, seg2, seg3);
@@ -961,50 +1001,30 @@ export function createPalmTreeGroup(
     crown.add(nut);
   }
 
-  // Graceful 3-segment arching feathered palm fronds (realistic olive-palm green)
-  const segAGeo = new THREE.BoxGeometry(0.42, 0.05, 1.35);
-  segAGeo.translate(0, 0, 0.65);
-  const segBGeo = new THREE.BoxGeometry(0.54, 0.045, 1.35);
-  segBGeo.translate(0, 0, 0.65);
-  const segCGeo = new THREE.ConeGeometry(0.28, 1.35, 4);
-  segCGeo.scale(1, 1, 0.18);
-  segCGeo.rotateX(Math.PI / 2);
-  segCGeo.translate(0, 0, 0.65);
+  const frondMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: frondMap || null,
+    alphaTest: 0.36,
+    side: THREE.DoubleSide,
+    roughness: 0.72,
+    metalness: 0.02,
+  });
 
+  // 8 outer sweeping fronds + 5 upper sunlit crown fronds
   for (let i = 0; i < 8; i++) {
-    const fRoot = new THREE.Group();
-    fRoot.rotation.y = (i / 8) * Math.PI * 2;
-    fRoot.rotation.x = -0.18 + (i % 2) * 0.12;
-    const mat = i % 2 === 0 ? naturalFrondMat : sunlitFrondMat;
-
-    const pA = new THREE.Mesh(segAGeo, mat);
-    const pBGroup = new THREE.Group();
-    pBGroup.position.set(0, 0, 1.28);
-    pBGroup.rotation.x = 0.42;
-    const pB = new THREE.Mesh(segBGeo, mat);
-
-    const pCGroup = new THREE.Group();
-    pCGroup.position.set(0, 0, 1.28);
-    pCGroup.rotation.x = 0.5;
-    const pC = new THREE.Mesh(segCGeo, mat);
-
-    pCGroup.add(pC);
-    pBGroup.add(pB, pCGroup);
-    fRoot.add(pA, pBGroup);
-    crown.add(fRoot);
+    const frond = new THREE.Mesh(curvedFrondGeo, frondMat);
+    frond.rotation.y = (i / 8) * Math.PI * 2 + (i % 2) * 0.14;
+    frond.rotation.x = -0.08 + (i % 3) * 0.09;
+    frond.scale.setScalar(0.92 + (i % 2) * 0.14);
+    crown.add(frond);
   }
 
-  // Upper crown fronds
   for (let i = 0; i < 5; i++) {
-    const uRoot = new THREE.Group();
-    uRoot.rotation.y = (i / 5) * Math.PI * 2 + 0.35;
-    uRoot.rotation.x = -0.58;
-    const pA = new THREE.Mesh(segAGeo, sunlitFrondMat);
-    const pC = new THREE.Mesh(segCGeo, sunlitFrondMat);
-    pC.position.set(0, 0, 1.25);
-    pC.rotation.x = 0.48;
-    uRoot.add(pA, pC);
-    crown.add(uRoot);
+    const frond = new THREE.Mesh(curvedFrondGeo, frondMat);
+    frond.rotation.y = (i / 5) * Math.PI * 2 + 0.35;
+    frond.rotation.x = -0.52;
+    frond.scale.setScalar(0.76);
+    crown.add(frond);
   }
 
   g.add(crown);

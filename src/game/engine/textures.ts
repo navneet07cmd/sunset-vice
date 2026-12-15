@@ -7,10 +7,14 @@ const FACADE_URL = '/src/assets/images/building_facade_tile_1797261459356.jpg';
 export interface ProceduralTexturePack {
   asphaltMap: THREE.Texture;
   asphaltBump: THREE.CanvasTexture;
+  asphaltRoughness: THREE.CanvasTexture;
   sidewalkMap: THREE.Texture;
   sidewalkBump: THREE.CanvasTexture;
   buildingFacadeBase: THREE.Texture;
+  storefrontMap: THREE.CanvasTexture;
+  distantSkylineMap: THREE.CanvasTexture;
   palmBarkMap: THREE.CanvasTexture;
+  palmFrondMap: THREE.CanvasTexture;
   waterNormalBump: THREE.CanvasTexture;
   waterMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
@@ -75,7 +79,7 @@ export function createProceduralTexturePack(
   const aniso = Math.max(1, Math.min(maxAnisotropy, 16));
   const loader = new THREE.TextureLoader();
 
-  // 1. Photorealistic Seamless Asphalt Albedo + Procedural Micro-Aggregate Bump
+  // 1. Photorealistic Seamless Asphalt Albedo + Micro-Aggregate Bump + Tire-Track Roughness
   const asphaltMap = loadRealisticTile(loader, ASPHALT_URL, aniso, 34, 30, onTextureLoaded);
 
   const [asphaltBumpC, abCtx] = makeCanvas(256, 256);
@@ -89,6 +93,22 @@ export function createProceduralTexturePack(
     abCtx.fillRect(x, y, 2, 2);
   }
   const asphaltBump = finalizeCanvasTexture(asphaltBumpC, false, aniso, 34, 30);
+
+  const [asphaltRoughC, arCtx] = makeCanvas(256, 256);
+  arCtx.fillStyle = '#dcdcdc';
+  arCtx.fillRect(0, 0, 256, 256);
+  // Subtle realistic weathered tar patches & slightly smoother polished traffic lanes
+  for (let i = 0; i < 48; i++) {
+    const px = (i * 73) % 256;
+    const py = (i * 119) % 256;
+    const r = 18 + (i % 34);
+    const grad = arCtx.createRadialGradient(px, py, 2, px, py, r);
+    grad.addColorStop(0, i % 2 === 0 ? 'rgba(155,155,155,0.45)' : 'rgba(235,235,235,0.35)');
+    grad.addColorStop(1, 'rgba(215,215,215,0)');
+    arCtx.fillStyle = grad;
+    arCtx.fillRect(px - r, py - r, r * 2, r * 2);
+  }
+  const asphaltRoughness = finalizeCanvasTexture(asphaltRoughC, false, aniso, 16, 14);
 
   // 2. Photorealistic Seamless Poured Concrete Sidewalk Albedo + Expansion Joint Bump
   const sidewalkMap = loadRealisticTile(loader, SIDEWALK_URL, aniso, 8, 8, onTextureLoaded);
@@ -125,6 +145,89 @@ export function createProceduralTexturePack(
   });
   pendingFacadeClones.set(buildingFacadeBase, facadeClones);
 
+  // 3b. Street-Level Architectural Retail Storefront Glazing (warm recessed interior + dark bronze mullions + sky reflections)
+  const [sfC, sfCtx] = makeCanvas(512, 256);
+  // Granite plinth base & upper lintel fascia
+  sfCtx.fillStyle = '#3a3e46';
+  sfCtx.fillRect(0, 0, 512, 256);
+  sfCtx.fillStyle = '#2b2e35';
+  sfCtx.fillRect(0, 224, 512, 32); // granite kickplate
+  sfCtx.fillRect(0, 0, 512, 26); // top transom frame
+
+  // 4 glazed retail bays with subtle interior ceiling lights & diagonal sky reflection sheen
+  for (let bay = 0; bay < 4; bay++) {
+    const bx = 14 + bay * 124;
+    const bw = 110;
+    const by = 28;
+    const bh = 194;
+
+    // Deep recessed interior gradient (warm sunlit lobby / cafe interior)
+    const intGrad = sfCtx.createLinearGradient(bx, by, bx, by + bh);
+    intGrad.addColorStop(0, '#363b45');
+    intGrad.addColorStop(0.28, '#262b34');
+    intGrad.addColorStop(0.65, '#3b3733');
+    intGrad.addColorStop(1, '#1f232b');
+    sfCtx.fillStyle = intGrad;
+    sfCtx.fillRect(bx, by, bw, bh);
+
+    // Soft recessed interior architectural pendant / cove lights
+    const glow = sfCtx.createRadialGradient(bx + bw * 0.5, by + 34, 4, bx + bw * 0.5, by + 48, 56);
+    glow.addColorStop(0, 'rgba(255, 228, 185, 0.58)');
+    glow.addColorStop(0.55, 'rgba(235, 198, 148, 0.16)');
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    sfCtx.fillStyle = glow;
+    sfCtx.fillRect(bx, by, bw, bh);
+
+    // Subtle interior shelving / silhouette hints for real-world parallax depth
+    sfCtx.fillStyle = 'rgba(18, 20, 26, 0.45)';
+    sfCtx.fillRect(bx + 10, by + 112, bw - 20, 82);
+    sfCtx.fillStyle = 'rgba(220, 205, 185, 0.18)';
+    sfCtx.fillRect(bx + 16, by + 124, bw - 32, 10);
+    sfCtx.fillRect(bx + 16, by + 148, bw - 44, 12);
+
+    // Subtle diagonal outdoor sky reflection band on the glass pane
+    const refl = sfCtx.createLinearGradient(bx, by, bx + bw, by + bh * 0.75);
+    refl.addColorStop(0, 'rgba(165, 205, 240, 0.24)');
+    refl.addColorStop(0.45, 'rgba(195, 222, 245, 0.08)');
+    refl.addColorStop(0.55, 'rgba(255, 255, 255, 0.22)');
+    refl.addColorStop(0.7, 'rgba(130, 175, 215, 0.05)');
+    refl.addColorStop(1, 'rgba(120, 160, 200, 0.12)');
+    sfCtx.fillStyle = refl;
+    sfCtx.fillRect(bx, by, bw, bh);
+
+    // Crisp aluminum mullion & transom bar
+    sfCtx.strokeStyle = '#1b1f26';
+    sfCtx.lineWidth = 5;
+    sfCtx.strokeRect(bx, by, bw, bh);
+    sfCtx.fillStyle = '#20242c';
+    sfCtx.fillRect(bx, by + 48, bw, 5);
+    // Double glass entry doors on bay 1
+    if (bay === 1) {
+      sfCtx.fillRect(bx + bw * 0.5 - 2, by + 48, 4, bh - 48);
+      sfCtx.fillStyle = '#cfd6de';
+      sfCtx.fillRect(bx + bw * 0.5 - 10, by + 120, 3, 28);
+      sfCtx.fillRect(bx + bw * 0.5 + 7, by + 120, 3, 28);
+    }
+  }
+  const storefrontMap = finalizeCanvasTexture(sfC, true, aniso, 2, 1);
+
+  // 3c. Atmospheric Distant Skyline Facade Texture (cool glazed bands in coastal haze)
+  const [dsC, dsCtx] = makeCanvas(256, 256);
+  dsCtx.fillStyle = '#8b99a8';
+  dsCtx.fillRect(0, 0, 256, 256);
+  for (let row = 0; row < 16; row++) {
+    const y = row * 16;
+    dsCtx.fillStyle = row % 2 === 0 ? '#69798b' : '#748496';
+    dsCtx.fillRect(0, y + 3, 256, 9);
+    for (let col = 0; col < 16; col++) {
+      const x = col * 16;
+      const lit = ((row * 13 + col * 7) % 11) === 0;
+      dsCtx.fillStyle = lit ? 'rgba(218, 228, 238, 0.45)' : 'rgba(62, 76, 92, 0.42)';
+      dsCtx.fillRect(x + 2, y + 4, 11, 7);
+    }
+  }
+  const distantSkylineMap = finalizeCanvasTexture(dsC, true, aniso, 2, 4);
+
   // 4. Ringed Palm Bark Texture
   const [barkC, bCtx] = makeCanvas(128, 256);
   bCtx.fillStyle = '#6f5c4a';
@@ -140,6 +243,57 @@ export function createProceduralTexturePack(
     bCtx.fillRect(x, y, 3, 2);
   }
   const palmBarkMap = finalizeCanvasTexture(barkC, true, aniso, 1, 3);
+
+  // 4b. Realistic Feathered Coastal Palm Frond Alpha-Cutout Texture (serrated leaflets + rachis stem)
+  const [frondC, fCtx] = makeCanvas(256, 512);
+  fCtx.clearRect(0, 0, 256, 512);
+  // Central stem (rachis) from base (y=512) to tip (y=12)
+  const stemGrad = fCtx.createLinearGradient(128, 512, 128, 12);
+  stemGrad.addColorStop(0, '#5a6b35');
+  stemGrad.addColorStop(0.5, '#6b823c');
+  stemGrad.addColorStop(1, '#7c9646');
+  fCtx.strokeStyle = stemGrad;
+  fCtx.lineWidth = 8;
+  fCtx.lineCap = 'round';
+  fCtx.beginPath();
+  fCtx.moveTo(128, 508);
+  fCtx.lineTo(128, 18);
+  fCtx.stroke();
+
+  // 26 pairs of slender tapering palm leaflets with organic sunlit olive/emerald shading
+  for (let i = 0; i < 28; i++) {
+    const t = i / 27; // 0 = base, 1 = tip
+    const y = 472 - t * 448;
+    // Envelope width peaks in the middle of the frond and tapers cleanly at base and tip
+    const span = Math.sin(Math.pow(t, 0.72) * Math.PI) * 112 + 12;
+    const droop = 18 + (1 - t) * 26;
+    const leafW = 7 + (1 - t) * 5;
+
+    for (const side of [-1, 1]) {
+      const tipX = 128 + side * span;
+      const tipY = y - droop;
+      const ctrlX = 128 + side * span * 0.55;
+      const ctrlY = y - droop * 0.35;
+
+      const grad = fCtx.createLinearGradient(128, y, tipX, tipY);
+      const shadeShift = ((i * 19 + (side > 0 ? 7 : 0)) % 14) - 7;
+      grad.addColorStop(0, `rgb(${48 + shadeShift}, ${88 + shadeShift}, ${38})`);
+      grad.addColorStop(0.55, `rgb(${68 + shadeShift}, ${114 + shadeShift}, ${46})`);
+      grad.addColorStop(1, `rgb(${94 + shadeShift}, ${134 + shadeShift}, ${56})`);
+
+      fCtx.fillStyle = grad;
+      fCtx.beginPath();
+      fCtx.moveTo(128, y + leafW * 0.5);
+      fCtx.quadraticCurveTo(ctrlX, ctrlY + leafW * 0.4, tipX, tipY);
+      fCtx.quadraticCurveTo(ctrlX, ctrlY - leafW * 0.55, 128, y - leafW * 0.45);
+      fCtx.closePath();
+      fCtx.fill();
+    }
+  }
+  const palmFrondMap = new THREE.CanvasTexture(frondC);
+  palmFrondMap.colorSpace = THREE.SRGBColorSpace;
+  palmFrondMap.anisotropy = aniso;
+  palmFrondMap.needsUpdate = true;
 
   // 5. Natural Realistic Coastal Ocean Water Albedo + Ripple Bump
   const [waterC, wCtx] = makeCanvas(256, 256);
@@ -185,20 +339,28 @@ export function createProceduralTexturePack(
   return {
     asphaltMap,
     asphaltBump,
+    asphaltRoughness,
     sidewalkMap,
     sidewalkBump,
     buildingFacadeBase,
+    storefrontMap,
+    distantSkylineMap,
     palmBarkMap,
+    palmFrondMap,
     waterNormalBump,
     waterMap,
     contactShadowMap,
     dispose: () => {
       asphaltMap.dispose();
       asphaltBump.dispose();
+      asphaltRoughness.dispose();
       sidewalkMap.dispose();
       sidewalkBump.dispose();
       buildingFacadeBase.dispose();
+      storefrontMap.dispose();
+      distantSkylineMap.dispose();
       palmBarkMap.dispose();
+      palmFrondMap.dispose();
       waterNormalBump.dispose();
       waterMap.dispose();
       contactShadowMap.dispose();

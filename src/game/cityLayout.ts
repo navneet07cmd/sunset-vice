@@ -1,3 +1,8 @@
+import {
+  createClosedRoadSpline,
+  type ClosedRoadSpline,
+  type RedLightTriggerBox,
+} from './cityAiSystems';
 import type { BuildingDef, TrafficLightPhase, Vec2 } from './types';
 
 export const WORLD_HALF_SIZE = 104;
@@ -108,7 +113,7 @@ export const CITY_BUILDINGS: BuildingDef[] = [
     style: 'plaza_spire',
     primaryColor: 0xf4e4d4,
     accentColor: 0xff6b8b,
-    neonSign: { text: 'SUNSET SPIRE', color: '#ff6b8b', facing: 'south' },
+    neonSign: { text: 'JP GANGA PLAZA', color: '#ff9f43', facing: 'south' },
   },
 
   // North-West Block (-48, -48)
@@ -133,7 +138,7 @@ export const CITY_BUILDINGS: BuildingDef[] = [
     style: 'storefront',
     primaryColor: 0xf6c7b6,
     accentColor: 0xff5e9c,
-    neonSign: { text: 'PALM ARCADE', color: '#4deeea', facing: 'south' },
+    neonSign: { text: 'PATNA ARCADE', color: '#4deeea', facing: 'south' },
   },
 
   // North-Center Block (0, -48)
@@ -147,7 +152,7 @@ export const CITY_BUILDINGS: BuildingDef[] = [
     style: 'hotel',
     primaryColor: 0xf5d6ba,
     accentColor: 0xff9f43,
-    neonSign: { text: 'HOTEL SOL', color: '#ffb347', facing: 'south' },
+    neonSign: { text: 'HOTEL GANGA', color: '#ffb347', facing: 'south' },
   },
   {
     id: 'nc_annex',
@@ -185,7 +190,7 @@ export const CITY_BUILDINGS: BuildingDef[] = [
     style: 'storefront',
     primaryColor: 0xebe0d2,
     accentColor: 0x22d3ee,
-    neonSign: { text: 'VICE MOTORS', color: '#22d3ee', facing: 'east' },
+    neonSign: { text: 'BIHAR MOTORS', color: '#22d3ee', facing: 'east' },
   },
   {
     id: 'mw_condo',
@@ -221,7 +226,7 @@ export const CITY_BUILDINGS: BuildingDef[] = [
     style: 'storefront',
     primaryColor: 0xf7e1c6,
     accentColor: 0xff6b8b,
-    neonSign: { text: 'SUNSET DINER', color: '#ff6b8b', facing: 'west' },
+    neonSign: { text: 'PATNA CHAI CO.', color: '#ff9f43', facing: 'west' },
   },
 
   // South-West Block (-48, 48)
@@ -235,7 +240,7 @@ export const CITY_BUILDINGS: BuildingDef[] = [
     style: 'hotel',
     primaryColor: 0xebd3cb,
     accentColor: 0x4deeea,
-    neonSign: { text: 'OCEAN CLUB', color: '#4deeea', facing: 'north' },
+    neonSign: { text: 'DIGHA GHAT CLUB', color: '#4deeea', facing: 'north' },
   },
   {
     id: 'sw_lofts',
@@ -260,7 +265,7 @@ export const CITY_BUILDINGS: BuildingDef[] = [
     style: 'hotel',
     primaryColor: 0xf5e5d5,
     accentColor: 0xff6b8b,
-    neonSign: { text: 'PALM ROYAL', color: '#ffb347', facing: 'north' },
+    neonSign: { text: 'GANGA HERITAGE', color: '#ffb347', facing: 'north' },
   },
   {
     id: 'sc_cafe',
@@ -285,7 +290,7 @@ export const CITY_BUILDINGS: BuildingDef[] = [
     style: 'art_deco',
     primaryColor: 0xf3d1dc,
     accentColor: 0x4deeea,
-    neonSign: { text: 'BAYVIEW', color: '#ff6b8b', facing: 'south' },
+    neonSign: { text: 'GANGA VIEW', color: '#4deeea', facing: 'south' },
   },
 ];
 
@@ -498,3 +503,82 @@ export function getLanePoint(x: number, z: number, dirX: number, dirZ: number): 
     z: z + rightZ * LANE_OFFSET,
   };
 }
+
+// Closed-loop road splines (BP_RoadSpline equivalent) along JP Ganga Path & Patna arteries
+export const JP_GANGA_ROAD_SPLINES: ClosedRoadSpline[] = [
+  // 1. Grand JP Ganga Path Riverfront Outer Loop (CCW along Ganga Drive z=+72 -> East -> North -> West)
+  createClosedRoadSpline('jp_ganga_outer_ccw', [
+    { x: -72 + LANE_OFFSET, z: 72 + LANE_OFFSET },
+    { x: 72 + LANE_OFFSET, z: 72 + LANE_OFFSET },
+    { x: 72 + LANE_OFFSET, z: -72 - LANE_OFFSET },
+    { x: -72 - LANE_OFFSET, z: -72 - LANE_OFFSET },
+    { x: -72 - LANE_OFFSET, z: 72 + LANE_OFFSET },
+  ]),
+  // 2. Central Marine Drive Plaza Loop (CW around JP Ganga Plaza)
+  createClosedRoadSpline('jp_ganga_plaza_cw', [
+    { x: -24 - LANE_OFFSET, z: 24 + LANE_OFFSET },
+    { x: -24 - LANE_OFFSET, z: -24 - LANE_OFFSET },
+    { x: 24 + LANE_OFFSET, z: -24 - LANE_OFFSET },
+    { x: 24 + LANE_OFFSET, z: 24 + LANE_OFFSET },
+  ]),
+  // 3. West Digha Ghat Corridor Loop (CCW)
+  createClosedRoadSpline('patna_west_loop', [
+    { x: -72 + LANE_OFFSET, z: 24 + LANE_OFFSET },
+    { x: -24 + LANE_OFFSET, z: 24 + LANE_OFFSET },
+    { x: -24 + LANE_OFFSET, z: -72 + LANE_OFFSET },
+    { x: -72 + LANE_OFFSET, z: -72 + LANE_OFFSET },
+  ]),
+  // 4. East Gayghat Corridor Loop (CCW)
+  createClosedRoadSpline('patna_east_loop', [
+    { x: 24 - LANE_OFFSET, z: 72 - LANE_OFFSET },
+    { x: 72 - LANE_OFFSET, z: 72 - LANE_OFFSET },
+    { x: 72 - LANE_OFFSET, z: -24 + LANE_OFFSET },
+    { x: 24 - LANE_OFFSET, z: -24 + LANE_OFFSET },
+  ]),
+];
+
+// Red Traffic-Light Trigger Boxes right before every crosswalk stop line (BP_TrafficLightTrigger equivalent)
+export const TRAFFIC_LIGHT_TRIGGER_BOXES: RedLightTriggerBox[] = (() => {
+  const boxes: RedLightTriggerBox[] = [];
+  const stopDist = ROAD_HALF_WIDTH + 4.2;
+  for (const inter of INTERSECTIONS) {
+    // Northbound (dirZ = -1) approaching from south
+    boxes.push({
+      x: inter.x + LANE_OFFSET,
+      z: inter.z + stopDist,
+      axis: 'ns',
+      dirSign: -1,
+      halfWidth: 3.1,
+      halfDepth: 2.6,
+    });
+    // Southbound (dirZ = +1) approaching from north
+    boxes.push({
+      x: inter.x - LANE_OFFSET,
+      z: inter.z - stopDist,
+      axis: 'ns',
+      dirSign: 1,
+      halfWidth: 3.1,
+      halfDepth: 2.6,
+    });
+    // Eastbound (dirX = +1) approaching from west
+    boxes.push({
+      x: inter.x - stopDist,
+      z: inter.z + LANE_OFFSET,
+      axis: 'ew',
+      dirSign: 1,
+      halfWidth: 2.6,
+      halfDepth: 3.1,
+    });
+    // Westbound (dirX = -1) approaching from east
+    boxes.push({
+      x: inter.x + stopDist,
+      z: inter.z - LANE_OFFSET,
+      axis: 'ew',
+      dirSign: -1,
+      halfWidth: 2.6,
+      halfDepth: 3.1,
+    });
+  }
+  return boxes;
+})();
+

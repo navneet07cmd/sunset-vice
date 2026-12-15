@@ -44,6 +44,21 @@ const INITIAL_HUD: HudSnapshot = {
   playerZ: 32.8,
   playerYaw: 0,
   blips: [],
+  mission: {
+    active: true,
+    campaignComplete: false,
+    chapter: 1,
+    totalChapters: 5,
+    title: 'MARINE DRIVE PICKUP',
+    objective: 'Enter the red Vice Turismo GT [F]',
+    dialogue:
+      'Meera: Welcome back to JP Ganga Path, Kabir. Hop in your ride—Vikram Rai’s crew is moving fast.',
+    distanceMeters: 4,
+    progressText: 'STEP 1/2',
+    targetPos: { x: -6.8, z: 29.4 },
+    bannerTitle: null,
+    bannerSubtitle: null,
+  },
   gameOverReason: null,
 };
 

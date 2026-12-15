@@ -1,3 +1,5 @@
+import type { MissionHudState } from './storyMissions';
+
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
 export type PlayerMode = 'on_foot' | 'driving';
@@ -51,7 +53,7 @@ export interface BuildingDef {
 export interface MinimapBlip {
   x: number;
   z: number;
-  kind: 'vehicle' | 'police' | 'ped' | 'hero_car';
+  kind: 'vehicle' | 'police' | 'ped' | 'hero_car' | 'mission_waypoint' | 'mission_target';
   yaw?: number;
   alert?: boolean;
 }
@@ -111,6 +113,7 @@ export interface HudSnapshot {
   playerZ: number;
   playerYaw: number;
   blips: MinimapBlip[];
+  mission: MissionHudState;
   gameOverReason: 'wasted' | 'busted' | null;
 }
 

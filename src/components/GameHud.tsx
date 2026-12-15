@@ -57,16 +57,104 @@ export function GameHud({
         />
       )}
 
+      {/* Story Mission Objective & Dialogue Card (Top-Left Desktop / Below Minimap on Mobile) */}
+      {hud.mission && (
+        <div
+          data-testid="mission-tracker"
+          className="fixed flex flex-col gap-1 px-3 py-2"
+          style={
+            touchControlsEnabled
+              ? {
+                  top: 'calc(max(12px, env(safe-area-inset-top)) + 196px)',
+                  left: 'max(12px, env(safe-area-inset-left))',
+                  maxWidth: '188px',
+                  backgroundColor: 'rgba(18, 13, 28, 0.84)',
+                  borderLeft: '3px solid #ffc83d',
+                  borderRadius: 3,
+                }
+              : {
+                  top: '20px',
+                  left: '20px',
+                  maxWidth: '305px',
+                  backgroundColor: 'rgba(18, 13, 28, 0.84)',
+                  borderLeft: '3px solid #ffc83d',
+                  borderRadius: 3,
+                }
+          }
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="hud-kicker text-[#ffc83d]">
+              {hud.mission.campaignComplete
+                ? 'STORY COMPLETE'
+                : `MISSION ${hud.mission.chapter}/${hud.mission.totalChapters}`}
+            </span>
+            {hud.mission.progressText && (
+              <span className="text-[10px] font-extrabold tracking-wider text-[#2ee5d5] tabular-nums">
+                {hud.mission.progressText}
+              </span>
+            )}
+          </div>
+          <div className="font-display text-lg sm:text-xl leading-none tracking-wider text-[#fff8ed]">
+            {hud.mission.title}
+          </div>
+          <div className="flex items-baseline justify-between gap-2 text-xs font-bold text-[#ffe2a8]">
+            <span>{hud.mission.objective}</span>
+            {hud.mission.distanceMeters !== null && (
+              <span className="text-[11px] font-extrabold text-[#2ee5d5] tabular-nums shrink-0">
+                {hud.mission.distanceMeters}m
+              </span>
+            )}
+          </div>
+          {!touchControlsEnabled && (
+            <p className="text-[11px] leading-snug text-[#ddd4e8] mt-0.5">
+              {hud.mission.dialogue}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Top-Center Transient Mission Passed / Story Banner */}
+      {hud.mission?.bannerTitle && (
+        <div
+          data-testid="mission-banner"
+          className="fixed left-1/2 -translate-x-1/2 px-4 sm:px-6 py-1.5 sm:py-2 text-center max-w-[92vw]"
+          style={{
+            top: touchControlsEnabled
+              ? hud.dispatchBanner
+                ? '336px'
+                : '296px'
+              : hud.dispatchBanner
+                ? '56px'
+                : '18px',
+            backgroundColor: 'rgba(16, 11, 24, 0.92)',
+            borderTop: '2.5px solid #ffc83d',
+            borderBottom: '2.5px solid #ff9f43',
+            borderRadius: 3,
+          }}
+        >
+          <div className="font-display text-xl sm:text-3xl tracking-widest leading-none text-[#ffc83d]">
+            {hud.mission.bannerTitle}
+          </div>
+          {hud.mission.bannerSubtitle && (
+            <div className="text-[10px] sm:text-xs font-extrabold uppercase tracking-[0.16em] text-[#fff6ea] mt-1">
+              {hud.mission.bannerSubtitle}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Top-Center Transient Police Dispatch Banner (only when active) */}
       {hud.dispatchBanner && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 px-5 py-1.5 text-center"
+        <div
+          className="fixed left-1/2 -translate-x-1/2 px-4 sm:px-5 py-1.5 text-center max-w-[90vw]"
           style={{
+            top: touchControlsEnabled ? '292px' : '16px',
             backgroundColor: 'rgba(20, 14, 28, 0.88)',
             borderTop: '2px solid #ff4d6d',
             borderBottom: '2px solid #38bdf8',
           }}
         >
-          <span className="font-display text-lg tracking-wider text-[#fff4e6]">
+          <span className="font-display text-base sm:text-lg tracking-wider text-[#fff4e6]">
             {hud.dispatchBanner}
           </span>
         </div>
