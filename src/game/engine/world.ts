@@ -27,6 +27,7 @@ import {
 } from '../cityLayout';
 import type {
   GamePhase,
+  GamePlayMode,
   HudSnapshot,
   MinimapBlip,
   PedState,
@@ -39,8 +40,11 @@ import type {
 import {
   VEHICLE_SPECS,
   computeLeftDoorExitPosition,
+  computeVehicleHijackExitPosition,
   createVehicleBody,
   getVehicleGearLabel,
+  resolveVehicleHullBuildings,
+  resolveVehiclePairCollision,
   stepVehiclePhysics,
   type VehicleBodyState,
   type VehicleSpec,
@@ -67,7 +71,11 @@ import {
 } from './models';
 import { ParticlePool } from './particles';
 import { createProceduralTexturePack, type ProceduralTexturePack } from './textures';
-import { StoryMissionManager, type MissionTargetSpawn } from '../storyMissions';
+import {
+  StoryMissionManager,
+  type MissionTargetSpawn,
+  type MissionVehicleSpawn,
+} from '../storyMissions';
 
 interface VehicleEntity {
   id: string;
@@ -78,6 +86,11 @@ interface VehicleEntity {
   isPlayerOccupied: boolean;
   isAiTraffic: boolean;
   isPoliceCruiser: boolean;
+  hasDriver: boolean;
+  driverKind: 'civilian' | 'officer' | 'syndicate';
+  driverPaletteIdx: number;
+  isMissionVehicle: boolean;
+  knockbackTimer: number;
   // Closed-Loop Road Spline Traffic AI state (BP_TrafficCar + BP_RoadSpline)
   splineIdx: number;
   splineDistance: number;
@@ -219,6 +232,7 @@ export class SunsetViceWorld {
 
   // Game State Machine
   private phase: GamePhase = 'title';
+  private playMode: GamePlayMode = 'story';
   private playerMode: PlayerMode = 'on_foot';
   private elapsedTime = 0;
   private score = 0;
@@ -288,10 +302,12 @@ export class SunsetViceWorld {
     onHudUpdate: (hud: HudSnapshot) => void,
     onGameOver: (summary: RunSummary) => void,
     autoStart = false,
+    initialPlayMode: GamePlayMode = 'story',
   ) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
     this.onGameOver = onGameOver;
+    this.playMode = initialPlayMode;
     this.isSoftwareGl = detectSoftwareWebGL();
 
     try {
@@ -441,7 +457,7 @@ export class SunsetViceWorld {
     this.bindEvents();
 
     if (autoStart) {
-      this.startGame();
+      this.startGame(initialPlayMode);
     } else {
       this.setPhase('title');
       this.updateTitleCamera(0);
@@ -661,6 +677,9 @@ export class SunsetViceWorld {
       v.splineDistance = startDist;
       v.cruiseSpeed = variant === 'sports' ? 12.2 : variant === 'muscle' ? 10.8 : 9.6;
       v.currentSpeed = v.cruiseSpeed * 0.75;
+      v.hasDriver = true;
+      v.driverKind = 'civilian';
+      v.driverPaletteIdx = idx % PED_PALETTES.length;
     });
 
     // 3. 20 NavMesh Sidewalk Pedestrians wandering random reachable points across Patna blocks
@@ -729,6 +748,11 @@ export class SunsetViceWorld {
       isPlayerOccupied: false,
       isAiTraffic,
       isPoliceCruiser,
+      hasDriver: isAiTraffic || isPoliceCruiser,
+      driverKind: isPoliceCruiser ? 'officer' : 'civilian',
+      driverPaletteIdx: this.entityCounter % PED_PALETTES.length,
+      isMissionVehicle: false,
+      knockbackTimer: 0,
       splineIdx: 0,
       splineDistance: 0,
       currentSpeed: 0,
@@ -793,10 +817,18 @@ export class SunsetViceWorld {
     this.camera.lookAt(this.camCurrentLook);
   }
 
-  public startGame(): void {
+  public getPlayMode(): GamePlayMode {
+    return this.playMode;
+  }
+
+  public startGame(mode?: GamePlayMode): void {
     this.sound.unlock();
     this.clearInputs();
-    if (this.phase === 'gameover') {
+    const nextMode = mode ?? this.playMode;
+    const modeChanged = nextMode !== this.playMode;
+    this.playMode = nextMode;
+
+    if (this.phase === 'gameover' || modeChanged) {
       this.spawnInitialWorldEntities();
       this.resetPlayerAndManagers();
     } else if (this.phase === 'title') {
@@ -806,6 +838,11 @@ export class SunsetViceWorld {
       this.camCurrentPos.set(this.playerX, this.playerY + 3.2, this.playerZ + 6.4);
       this.camCurrentLook.set(this.playerX, this.playerY + 1.7, this.playerZ - 6);
     }
+
+    if (this.playMode === 'freeplay') {
+      this.missionBeaconGroup.visible = false;
+    }
+
     this.setPhase('playing');
     this.renderer.domElement.focus();
   }
@@ -815,6 +852,9 @@ export class SunsetViceWorld {
     this.clearInputs();
     this.spawnInitialWorldEntities();
     this.resetPlayerAndManagers();
+    if (this.playMode === 'freeplay') {
+      this.missionBeaconGroup.visible = false;
+    }
     this.setPhase('playing');
     this.renderer.domElement.focus();
   }
@@ -1237,11 +1277,15 @@ export class SunsetViceWorld {
       this.updatePlayerDriving(dt);
     }
 
-    // Living City + Police Wanted AI + Story Campaign Missions
+    // Living City + Police Wanted AI + Story Campaign Missions (Story Mode only)
     this.updateTrafficVehicles(dt);
     this.updatePedestrians(dt);
     this.updateWantedAndPolice(dt);
-    this.updateStoryMissions(dt);
+    if (this.playMode === 'story') {
+      this.updateStoryMissions(dt);
+    } else {
+      this.missionBeaconGroup.visible = false;
+    }
     this.updateCameraRig(dt);
     this.updatePlayerVisual(dt);
 
@@ -1377,21 +1421,28 @@ export class SunsetViceWorld {
     this.playerScaleX = THREE.MathUtils.damp(this.playerScaleX, 1, 14, dt);
     this.playerScaleY = THREE.MathUtils.damp(this.playerScaleY, 1, 14, dt);
 
-    // Building & parked vehicle collision resolution
+    // Building/prop & oriented multi-sphere vehicle chassis collision resolution
     const bCol = resolveCircleBuildings(this.playerX, this.playerZ, 0.52);
     this.playerX = bCol.x;
     this.playerZ = bCol.z;
 
     for (const v of this.vehicles) {
-      const dx = this.playerX - v.body.x;
-      const dz = this.playerZ - v.body.z;
-      const minD = v.spec.collisionRadius + 0.45;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < minD * minD && dSq > 1e-5) {
-        const d = Math.sqrt(dSq);
-        const push = minD - d;
-        this.playerX += (dx / d) * push;
-        this.playerZ += (dz / d) * push;
+      const fwdX = -Math.sin(v.body.yaw);
+      const fwdZ = -Math.cos(v.body.yaw);
+      const minD = v.spec.hullRadius + 0.44;
+      const minDSq = minD * minD;
+      for (const off of [v.spec.hullOffset, -v.spec.hullOffset]) {
+        const sx = v.body.x + fwdX * off;
+        const sz = v.body.z + fwdZ * off;
+        const dx = this.playerX - sx;
+        const dz = this.playerZ - sz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDSq && dSq > 1e-5) {
+          const d = Math.sqrt(dSq);
+          const push = minD - d;
+          this.playerX += (dx / d) * push;
+          this.playerZ += (dz / d) * push;
+        }
       }
     }
   }
@@ -1546,6 +1597,7 @@ export class SunsetViceWorld {
     let best: VehicleEntity | null = null;
     let bestDistSq = 4.9 * 4.9;
     for (const v of this.vehicles) {
+      if (v.isPlayerOccupied) continue;
       const dx = v.body.x - this.playerX;
       const dz = v.body.z - this.playerZ;
       const dSq = dx * dx + dz * dz;
@@ -1557,14 +1609,108 @@ export class SunsetViceWorld {
     return best;
   }
 
+  private ejectVehicleDriver(target: VehicleEntity): void {
+    const exitPos = computeVehicleHijackExitPosition(
+      target.body,
+      target.spec,
+      this.playerX,
+      this.playerZ,
+    );
+    target.hasDriver = false;
+    const groundY = groundHeightAt(exitPos.x, exitPos.z);
+    const awayX = exitPos.x - target.body.x;
+    const awayZ = exitPos.z - target.body.z;
+    const exitYaw = Math.atan2(-awayX, -awayZ);
+
+    this.particles.spawnBurst(exitPos.x, groundY + 0.6, exitPos.z, 6, 0xdfd3c3, 2.2, 0.7, 0.3, 4);
+
+    if (target.driverKind === 'officer') {
+      target.deployedOfficer = true;
+      const rig = createHumanoidRig(
+        'officer',
+        { jacket: 0x1d4ed8, pants: 0x172554, skin: 0xe6b593, hair: 0x261d17, accent: 0xfacc15 },
+        this.textures.contactShadowMap,
+        !this.isSoftwareGl,
+      );
+      rig.group.position.set(exitPos.x, groundY, exitPos.z);
+      rig.group.rotation.y = Math.atan2(-(this.playerX - exitPos.x), -(this.playerZ - exitPos.z));
+      this.scene.add(rig.group);
+
+      this.police.push({
+        id: `cop_${++this.entityCounter}`,
+        archetype: 'officer',
+        rig,
+        health: new HealthComponent(65, 0),
+        state: 'pursue',
+        x: exitPos.x,
+        z: exitPos.z,
+        yaw: rig.group.rotation.y,
+        speed: 5.1,
+        walkPhase: 0,
+        flankSide: 1,
+        windupTimer: 0,
+        fireCooldown: 0.75,
+        hasAttackToken: false,
+        deadCleanupTimer: 0,
+      });
+      return;
+    }
+
+    const palette =
+      target.driverKind === 'syndicate'
+        ? { jacket: 0x18181b, pants: 0x0f172a, skin: 0xdca785, hair: 0x1c1917, accent: 0xef4444 }
+        : PED_PALETTES[target.driverPaletteIdx % PED_PALETTES.length];
+    const rig = createHumanoidRig(
+      'civilian',
+      palette,
+      this.textures.contactShadowMap,
+      !this.isSoftwareGl,
+    );
+    rig.group.position.set(exitPos.x, groundY, exitPos.z);
+    rig.group.rotation.y = exitYaw;
+    this.scene.add(rig.group);
+
+    const loopIdx = Math.floor(Math.random() * SIDEWALK_LOOPS.length);
+    const loop = SIDEWALK_LOOPS[loopIdx];
+    const goal = pickRandomReachableSidewalkPoint(exitPos.x, exitPos.z, loop, 18.0);
+
+    this.pedestrians.push({
+      id: `ped_hijack_${++this.entityCounter}`,
+      rig,
+      health: new HealthComponent(55, 0),
+      state: 'flee',
+      x: exitPos.x,
+      z: exitPos.z,
+      yaw: exitYaw,
+      speed: 1.9,
+      walkPhase: 0,
+      loopIdx,
+      targetX: goal.x,
+      targetZ: goal.z,
+      idleTimer: 0,
+      fleeTimer: 9.5,
+      fleeOriginX: target.body.x,
+      fleeOriginZ: target.body.z,
+      respawnTimer: 0,
+      pooledCulled: false,
+    });
+
+    this.alertNearbyPedestrians(target.body.x, target.body.z, 14);
+  }
+
   private handleVehicleInteract(): void {
     if (this.playerMode === 'on_foot') {
       const target = this.findNearestEnterableVehicle();
       if (!target) return;
 
       const wasStolenFromTraffic = target.isAiTraffic || target.isPoliceCruiser;
+      if (target.hasDriver) {
+        this.ejectVehicleDriver(target);
+      }
+
       target.isPlayerOccupied = true;
       target.isAiTraffic = false;
+      target.knockbackTimer = 0;
       this.currentVehicle = target;
       this.playerMode = 'driving';
       this.isAiming = false;
@@ -1588,6 +1734,7 @@ export class SunsetViceWorld {
       const v = this.currentVehicle;
       const exitPos = computeLeftDoorExitPosition(v.body, v.spec);
       v.isPlayerOccupied = false;
+      v.hasDriver = false;
       // Gently damp vehicle speed when driver hops out
       v.body.vx *= 0.45;
       v.body.vz *= 0.45;
@@ -1653,29 +1800,32 @@ export class SunsetViceWorld {
       this.particles.spawnBurst(backX, 0.2, backZ, 2, 0xd8dce4, 1.5, 1.35, 0.55, -1.5, 1.8);
     }
 
-    // Vehicle-to-Vehicle collisions
+    // Impulse-based 2D Vehicle-to-Vehicle hull collisions
     for (const other of this.vehicles) {
-      if (other === v) continue;
-      const dx = v.body.x - other.body.x;
-      const dz = v.body.z - other.body.z;
-      const minD = v.spec.collisionRadius + other.spec.collisionRadius - 0.25;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < minD * minD && dSq > 1e-5) {
-        const d = Math.sqrt(dSq);
-        const nx = dx / d;
-        const nz = dz / d;
-        const overlap = minD - d;
-        v.body.x += nx * overlap * 0.55;
-        v.body.z += nz * overlap * 0.55;
-        other.body.x -= nx * overlap * 0.45;
-        other.body.z -= nz * overlap * 0.45;
-        const relSpeed = Math.hypot(v.body.vx - other.body.vx, v.body.vz - other.body.vz);
-        if (relSpeed > 4.0) {
-          this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.25);
-          this.sound.playCollision(relSpeed);
-          this.particles.spawnBurst((v.body.x + other.body.x) * 0.5, 0.7, (v.body.z + other.body.z) * 0.5, 8, 0xffb703, 5, 0.7, 0.32, 10);
-          v.body.vx *= 0.7;
-          v.body.vz *= 0.7;
+      if (other === v || other.pooledCulled) continue;
+      const pair = resolveVehiclePairCollision(v.body, v.spec, other.body, other.spec);
+      if (!pair.collided) continue;
+
+      if (other.isAiTraffic && pair.impactSpeed > 3.2) {
+        other.knockbackTimer = Math.max(other.knockbackTimer, 1.65);
+      }
+
+      if (pair.impactSpeed > 3.8) {
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + Math.min(0.45, pair.impactSpeed * 0.03));
+        this.sound.playCollision(pair.impactSpeed);
+        this.particles.spawnBurst(
+          pair.contactX,
+          0.7,
+          pair.contactZ,
+          9,
+          0xffb703,
+          5.2,
+          0.75,
+          0.34,
+          10,
+        );
+        if (other.isPoliceCruiser && !other.isPlayerOccupied && pair.impactSpeed > 6.5) {
+          this.triggerCrime('damage_police');
         }
       }
     }
@@ -2258,6 +2408,7 @@ export class SunsetViceWorld {
         // Deploy foot officer once cruiser intercepts near player
         if (dist < 17 && !v.deployedOfficer && this.police.length < 8) {
           v.deployedOfficer = true;
+          v.hasDriver = false;
           const exitPos = computeLeftDoorExitPosition(v.body, v.spec);
           const rig = createHumanoidRig(
             'officer',
@@ -2285,16 +2436,58 @@ export class SunsetViceWorld {
             deadCleanupTimer: 0,
           });
         }
+
+        // Resolve police cruiser against other vehicles
+        for (const other of this.vehicles) {
+          if (other === v || other.isPlayerOccupied || other.pooledCulled) continue;
+          const pair = resolveVehiclePairCollision(v.body, v.spec, other.body, other.spec);
+          if (pair.collided && other.isAiTraffic && pair.impactSpeed > 3.5) {
+            other.knockbackTimer = Math.max(other.knockbackTimer, 1.4);
+          }
+        }
         continue;
       }
 
-      // Parked hero / abandoned cars coast to a stop
+      // Parked hero / abandoned cars coast to a stop with hull collision
       if (!v.isAiTraffic) {
         if (Math.abs(v.body.forwardSpeed) > 0.1 || Math.abs(v.body.lateralSpeed) > 0.1) {
           stepVehiclePhysics(v.body, v.spec, { throttle: 0, brakeReverse: 0.35, steer: 0, handbrake: false }, dt);
+        } else {
+          resolveVehicleHullBuildings(v.body, v.spec);
         }
         v.braking = false;
         this.syncVehicleMesh(v, dt);
+        continue;
+      }
+
+      // If AI traffic car was knocked off its spline by a crash, simulate free rigid-body skid physics
+      if (v.knockbackTimer > 0) {
+        v.knockbackTimer = Math.max(0, v.knockbackTimer - dt);
+        stepVehiclePhysics(v.body, v.spec, { throttle: 0, brakeReverse: 0.45, steer: 0, handbrake: false }, dt);
+        v.braking = true;
+        this.syncVehicleMesh(v, dt);
+        if (v.knockbackTimer <= 0) {
+          const spline = JP_GANGA_ROAD_SPLINES[v.splineIdx];
+          let bestDist = v.splineDistance;
+          let bestSepSq = Infinity;
+          const samples = 24;
+          for (let s = 0; s < samples; s++) {
+            const d = (spline.totalLength * s) / samples;
+            const pt = sampleClosedSpline(spline, d);
+            const sepSq = (pt.x - v.body.x) ** 2 + (pt.z - v.body.z) ** 2;
+            if (sepSq < bestSepSq) {
+              bestSepSq = sepSq;
+              bestDist = d;
+            }
+          }
+          if (bestSepSq > 196) {
+            // Knocked far off-road -> remains wrecked/parked where it landed
+            v.isAiTraffic = false;
+          } else {
+            v.splineDistance = bestDist;
+            v.currentSpeed = Math.max(0, v.body.forwardSpeed);
+          }
+        }
         continue;
       }
 
@@ -2576,6 +2769,7 @@ export class SunsetViceWorld {
     this.gameOverReason = reason;
     this.setPhase('gameover');
     this.onGameOver({
+      playMode: this.playMode,
       score: this.score,
       bestScore: this.bestScore,
       peakWantedStars: this.wanted.peakStars,
@@ -2586,6 +2780,16 @@ export class SunsetViceWorld {
   }
 
   // ==================== MODULE 6: PATNA STORY CAMPAIGN MISSIONS ====================
+  private spawnMissionVehicle(sp: MissionVehicleSpawn): void {
+    for (const v of this.vehicles) {
+      v.isMissionVehicle = false;
+    }
+    const veh = this.spawnVehicle(sp.variant, sp.color, sp.x, sp.z, sp.yaw, false, false);
+    veh.isMissionVehicle = true;
+    veh.hasDriver = true;
+    veh.driverKind = 'syndicate';
+  }
+
   private spawnMissionTargets(spawns: MissionTargetSpawn[]): void {
     for (const old of this.missionEnemies) {
       this.scene.remove(old.rig.group);
@@ -2711,17 +2915,28 @@ export class SunsetViceWorld {
       }
     }
 
+    const missionVehicle = this.vehicles.find((v) => v.isMissionVehicle) ?? null;
+    const isDrivingMissionVehicle = Boolean(this.currentVehicle?.isMissionVehicle);
+
     const res = this.story.update({
       dt,
       playerX: this.playerX,
       playerZ: this.playerZ,
       isDriving: this.playerMode === 'driving',
+      isDrivingMissionVehicle,
+      missionVehiclePos: missionVehicle
+        ? { x: missionVehicle.body.x, z: missionVehicle.body.z }
+        : null,
       wantedStars: this.wanted.stars,
       activeMissionTargetsRemaining: aliveTargets,
     });
 
     if (res.spawnTargets) {
       this.spawnMissionTargets(res.spawnTargets);
+    }
+
+    if (res.spawnVehicle) {
+      this.spawnMissionVehicle(res.spawnVehicle);
     }
 
     if (res.enforceMinWantedStars && this.wanted.stars < res.enforceMinWantedStars) {
@@ -2746,9 +2961,21 @@ export class SunsetViceWorld {
 
     // Update 3D glowing golden checkpoint beacon
     const step = this.story.getCurrentStep();
-    if (!this.story.campaignComplete && step?.targetPos && step.kind !== 'eliminate_targets') {
-      const tx = step.targetPos.x;
-      const tz = step.targetPos.z;
+    let beaconPos =
+      !this.story.campaignComplete && step?.targetPos && step.kind !== 'eliminate_targets'
+        ? step.targetPos
+        : null;
+    if (
+      !this.story.campaignComplete &&
+      missionVehicle &&
+      (step?.kind === 'hijack_vehicle' || (step?.requireTargetVehicle && !isDrivingMissionVehicle))
+    ) {
+      beaconPos = { x: missionVehicle.body.x, z: missionVehicle.body.z };
+    }
+
+    if (beaconPos) {
+      const tx = beaconPos.x;
+      const tz = beaconPos.z;
       this.missionBeaconGroup.visible = true;
       this.missionBeaconGroup.position.set(tx, groundHeightAt(tx, tz), tz);
       const pulse = 1 + Math.sin(this.elapsedTime * 4.2) * 0.1;
@@ -2769,7 +2996,18 @@ export class SunsetViceWorld {
     for (const me of this.missionEnemies) {
       if (!me.health.isDead) aliveMissionTargets++;
     }
-    const missionHud = this.story.getHudState(this.playerX, this.playerZ, aliveMissionTargets);
+    const missionVehicle = this.vehicles.find((v) => v.isMissionVehicle) ?? null;
+    const isDrivingMissionVehicle = Boolean(this.currentVehicle?.isMissionVehicle);
+    const missionHud =
+      this.playMode === 'story'
+        ? this.story.getHudState(
+            this.playerX,
+            this.playerZ,
+            aliveMissionTargets,
+            missionVehicle ? { x: missionVehicle.body.x, z: missionVehicle.body.z } : null,
+            isDrivingMissionVehicle,
+          )
+        : null;
 
     const blips: MinimapBlip[] = [];
     for (const v of this.vehicles) {
@@ -2777,7 +3015,13 @@ export class SunsetViceWorld {
       blips.push({
         x: v.body.x,
         z: v.body.z,
-        kind: v.isPoliceCruiser ? 'police' : !v.isAiTraffic ? 'hero_car' : 'vehicle',
+        kind: v.isPoliceCruiser
+          ? 'police'
+          : this.playMode === 'story' && v.isMissionVehicle
+            ? 'mission_waypoint'
+            : !v.isAiTraffic
+              ? 'hero_car'
+              : 'vehicle',
         yaw: v.body.yaw,
         alert: v.isPoliceCruiser && this.wanted.stars > 0,
       });
@@ -2786,16 +3030,18 @@ export class SunsetViceWorld {
       if (cop.health.isDead) continue;
       blips.push({ x: cop.x, z: cop.z, kind: 'police', alert: true });
     }
-    for (const me of this.missionEnemies) {
-      if (me.health.isDead) continue;
-      blips.push({ x: me.x, z: me.z, kind: 'mission_target', alert: me.isBoss });
-    }
-    if (missionHud.targetPos && aliveMissionTargets === 0) {
-      blips.push({
-        x: missionHud.targetPos.x,
-        z: missionHud.targetPos.z,
-        kind: 'mission_waypoint',
-      });
+    if (this.playMode === 'story') {
+      for (const me of this.missionEnemies) {
+        if (me.health.isDead) continue;
+        blips.push({ x: me.x, z: me.z, kind: 'mission_target', alert: me.isBoss });
+      }
+      if (missionHud?.targetPos && aliveMissionTargets === 0) {
+        blips.push({
+          x: missionHud.targetPos.x,
+          z: missionHud.targetPos.z,
+          kind: 'mission_waypoint',
+        });
+      }
     }
 
     const speedKmh = this.currentVehicle
@@ -2843,6 +3089,7 @@ export class SunsetViceWorld {
       playerZ: this.playerZ,
       playerYaw: this.playerYaw,
       blips,
+      playMode: this.playMode,
       mission: missionHud,
       gameOverReason: this.gameOverReason,
     });

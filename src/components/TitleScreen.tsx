@@ -1,10 +1,16 @@
 interface TitleScreenProps {
   bestScore: number;
   touchControlsEnabled: boolean;
-  onStart: () => void;
+  onStartStory: () => void;
+  onStartFreePlay: () => void;
 }
 
-export function TitleScreen({ bestScore, touchControlsEnabled, onStart }: TitleScreenProps) {
+export function TitleScreen({
+  bestScore,
+  touchControlsEnabled,
+  onStartStory,
+  onStartFreePlay,
+}: TitleScreenProps) {
   return (
     <div
       className="fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-12 pointer-events-none"
@@ -14,7 +20,7 @@ export function TitleScreen({ bestScore, touchControlsEnabled, onStart }: TitleS
       }}
     >
       {/* Top-Left Bespoke Inline SVG Art Deco Title Lockup over negative space */}
-      <div className="mt-2 sm:mt-10 max-w-md pointer-events-auto">
+      <div className="mt-2 sm:mt-10 max-w-lg pointer-events-auto">
         <svg
           viewBox="0 0 420 190"
           className="w-full max-w-[270px] sm:max-w-[390px] h-auto overflow-visible"
@@ -93,15 +99,15 @@ export function TitleScreen({ bestScore, touchControlsEnabled, onStart }: TitleS
           </div>
         </div>
 
-        <div className="mt-6 flex items-center gap-4">
+        <div className="mt-5 flex flex-wrap items-stretch gap-3">
           <button
             type="button"
             data-start="true"
             onClick={(e) => {
               e.currentTarget.blur();
-              onStart();
+              onStartStory();
             }}
-            className="font-display text-3xl tracking-widest px-10 py-3 cursor-pointer transition-transform duration-150 active:scale-95 hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-[#2ee5d5]"
+            className="flex flex-col items-start px-6 py-2.5 cursor-pointer transition-transform duration-150 active:scale-95 hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-[#2ee5d5]"
             style={{
               backgroundColor: '#d9384e',
               color: '#fff8f2',
@@ -110,11 +116,46 @@ export function TitleScreen({ bestScore, touchControlsEnabled, onStart }: TitleS
               borderRadius: 3,
             }}
           >
-            PLAY
+            <span className="font-display text-2xl sm:text-3xl leading-none tracking-widest">
+              STORY MODE
+            </span>
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#ffe6c7] mt-1">
+              6 Patna Missions
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-freeplay="true"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onStartFreePlay();
+            }}
+            className="flex flex-col items-start px-6 py-2.5 cursor-pointer transition-transform duration-150 active:scale-95 hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-[#2ee5d5]"
+            style={{
+              backgroundColor: 'rgba(20, 27, 45, 0.92)',
+              color: '#fff8f2',
+              border: '2px solid #2ee5d5',
+              boxShadow: '4px 4px 0px #14101d',
+              borderRadius: 3,
+            }}
+          >
+            <span className="font-display text-2xl sm:text-3xl leading-none tracking-widest text-[#2ee5d5]">
+              FREE PLAY
+            </span>
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#cbd5e1] mt-1">
+              Open Sandbox · No Missions
+            </span>
           </button>
 
           {bestScore > 0 && (
-            <div className="px-4 py-2" style={{ backgroundColor: 'rgba(18, 15, 24, 0.84)', borderLeft: '3px solid #ffd28e' }}>
+            <div
+              className="px-4 py-2 flex flex-col justify-center"
+              style={{
+                backgroundColor: 'rgba(18, 15, 24, 0.84)',
+                borderLeft: '3px solid #ffd28e',
+              }}
+            >
               <div className="hud-kicker text-[#ffd28e]">BEST SCORE</div>
               <div className="font-display text-2xl hud-num leading-none text-white">
                 {bestScore.toLocaleString()}

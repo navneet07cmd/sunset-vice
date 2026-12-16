@@ -1,12 +1,13 @@
-import type { RunSummary } from '../game/types';
+import type { GamePlayMode, RunSummary } from '../game/types';
 
 interface PauseModalProps {
+  playMode: GamePlayMode;
   onResume: () => void;
   onRestart: () => void;
   onTitle: () => void;
 }
 
-export function PauseModal({ onResume, onRestart, onTitle }: PauseModalProps) {
+export function PauseModal({ playMode, onResume, onRestart, onTitle }: PauseModalProps) {
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center p-4"
@@ -25,7 +26,10 @@ export function PauseModal({ onResume, onRestart, onTitle }: PauseModalProps) {
         }}
       >
         <h2 className="font-display text-5xl text-[#fff5ea] tracking-widest">PAUSED</h2>
-        <div className="w-20 h-1 mx-auto mt-1 mb-6 bg-[#ff5e84]" />
+        <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#2ee5d5] mt-1">
+          {playMode === 'freeplay' ? 'FREE PLAY · JP GANGA PATH' : 'STORY MODE · JP GANGA PATH'}
+        </div>
+        <div className="w-20 h-1 mx-auto mt-2 mb-6 bg-[#ff5e84]" />
 
         <div className="flex flex-col gap-3">
           <button
@@ -144,7 +148,7 @@ export function GameOverModal({ summary, onRestart, onTitle }: GameOverModalProp
               {timeStr}
             </div>
             <div className="text-[10px] text-[#cbbdd8] uppercase tracking-wider">
-              Sunset Vice
+              {summary.playMode === 'freeplay' ? 'Free Play' : 'Story Mode'}
             </div>
           </div>
         </div>

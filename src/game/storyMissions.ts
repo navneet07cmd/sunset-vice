@@ -3,6 +3,7 @@ import type { Vec2 } from './types';
 export type MissionStepKind =
   | 'enter_vehicle'
   | 'reach_point'
+  | 'hijack_vehicle'
   | 'eliminate_targets'
   | 'clear_wanted';
 
@@ -13,19 +14,32 @@ export interface MissionTargetSpawn {
   label: string;
 }
 
+export interface MissionVehicleSpawn {
+  x: number;
+  z: number;
+  yaw: number;
+  variant: 'sports' | 'muscle' | 'sedan';
+  color: number;
+  label: string;
+}
+
 export interface MissionStepDef {
   kind: MissionStepKind;
   objective: string;
   dialogue: string;
   targetPos?: Vec2;
   radius?: number;
+  timeLimitSec?: number; // Timed mission countdown (e.g. Ghat Timed Sprint)
   spawnTargets?: MissionTargetSpawn[];
+  spawnVehicle?: MissionVehicleSpawn;
+  requireTargetVehicle?: boolean;
   minWantedStars?: number;
 }
 
 export interface StoryMissionDef {
   id: string;
   chapter: number;
+  missionTypeLabel: string;
   title: string;
   reward: number;
   refillArmor?: boolean;
@@ -37,11 +51,13 @@ export interface MissionHudState {
   campaignComplete: boolean;
   chapter: number;
   totalChapters: number;
+  missionTypeLabel: string;
   title: string;
   objective: string;
   dialogue: string;
   distanceMeters: number | null;
   progressText: string | null;
+  timeRemainingSec: number | null;
   targetPos: Vec2 | null;
   bannerTitle: string | null;
   bannerSubtitle: string | null;
@@ -52,6 +68,8 @@ export interface MissionEvalInput {
   playerX: number;
   playerZ: number;
   isDriving: boolean;
+  isDrivingMissionVehicle: boolean;
+  missionVehiclePos: Vec2 | null;
   wantedStars: number;
   activeMissionTargetsRemaining: number;
 }
@@ -60,9 +78,11 @@ export interface MissionEvalResult {
   stepChanged: boolean;
   missionCompleted: boolean;
   campaignCompleted: boolean;
+  timedOutReset: boolean;
   rewardEarned: number;
   refillArmor: boolean;
   spawnTargets: MissionTargetSpawn[] | null;
+  spawnVehicle: MissionVehicleSpawn | null;
   enforceMinWantedStars: number | null;
 }
 
@@ -70,6 +90,7 @@ export const STORY_MISSIONS: StoryMissionDef[] = [
   {
     id: 'marine_drive_pickup',
     chapter: 1,
+    missionTypeLabel: 'PICKUP',
     title: 'MARINE DRIVE PICKUP',
     reward: 1000,
     steps: [
@@ -92,42 +113,78 @@ export const STORY_MISSIONS: StoryMissionDef[] = [
     ],
   },
   {
-    id: 'ghat_express_run',
+    id: 'ghat_timed_sprint',
     chapter: 2,
-    title: 'GHAT EXPRESS RUN',
-    reward: 1500,
+    missionTypeLabel: 'TIMED RACE',
+    title: 'GHAT EXPRESS SPRINT',
+    reward: 1800,
     steps: [
       {
         kind: 'reach_point',
-        objective: 'Intercept Digha Ghat Junction',
+        objective: 'Race to Digha Ghat Junction',
         dialogue:
-          'Meera: Got the ledger! Rai’s convoy is racing along JP Ganga Path—cut them off at Digha Ghat.',
+          'Meera: Clock is ticking! Hit all 3 JP Ganga Path checkpoints before Rai’s riverboat leaves!',
         targetPos: { x: -48, z: 72 },
         radius: 11,
+        timeLimitSec: 50,
       },
       {
         kind: 'reach_point',
-        objective: 'Race past Ganga Heritage Promenade',
+        objective: 'Boost past Ganga Heritage',
         dialogue:
-          'Meera: Keep pushing east down JP Ganga Path! Stay on their bumper past Ganga Heritage.',
+          'Meera: Full throttle east along Ganga Riverfront—stay ahead of the clock!',
         targetPos: { x: 0, z: 72 },
         radius: 11,
       },
       {
         kind: 'reach_point',
-        objective: 'Seize the Drop at Ganga View Pier',
+        objective: 'Cross Ganga View Finish Line',
         dialogue:
-          'Meera: Almost there—hit the Ganga View Pier checkpoint before the riverboat departs!',
+          'Meera: Final stretch—clear the Ganga View Pier finish checkpoint!',
         targetPos: { x: 64, z: 72 },
         radius: 11,
       },
     ],
   },
   {
-    id: 'patna_chai_ambush',
+    id: 'syndicate_courier_hijack',
     chapter: 3,
+    missionTypeLabel: 'HIJACK',
+    title: 'SYNDICATE COURIER',
+    reward: 2200,
+    steps: [
+      {
+        kind: 'hijack_vehicle',
+        objective: 'Hijack the Syndicate Sabre Turbo [F]',
+        dialogue:
+          'Meera: Rai’s courier is parked near Patna Arcade. Pull the driver out and take his Sabre Turbo!',
+        targetPos: { x: -48, z: -24 },
+        spawnVehicle: {
+          x: -48,
+          z: -24,
+          yaw: Math.PI / 2,
+          variant: 'muscle',
+          color: 0x181c24,
+          label: 'Syndicate Sabre Turbo',
+        },
+      },
+      {
+        kind: 'reach_point',
+        objective: 'Deliver Sabre Turbo to Digha Ghat Club',
+        dialogue:
+          'Meera: Nice hijack! Bring that car straight to our safehouse outside Digha Ghat Club.',
+        targetPos: { x: -44, z: 24 },
+        radius: 11,
+        requireTargetVehicle: true,
+      },
+    ],
+  },
+  {
+    id: 'patna_chai_ambush',
+    chapter: 4,
+    missionTypeLabel: 'COMBAT',
     title: 'PATNA CHAI AMBUSH',
-    reward: 2500,
+    reward: 2600,
     refillArmor: true,
     steps: [
       {
@@ -154,9 +211,10 @@ export const STORY_MISSIONS: StoryMissionDef[] = [
   },
   {
     id: 'lose_patna_heat',
-    chapter: 4,
+    chapter: 5,
+    missionTypeLabel: 'PURSUIT',
     title: 'LOSE THE PATNA HEAT',
-    reward: 3000,
+    reward: 3200,
     steps: [
       {
         kind: 'clear_wanted',
@@ -169,7 +227,8 @@ export const STORY_MISSIONS: StoryMissionDef[] = [
   },
   {
     id: 'sunset_over_ganga',
-    chapter: 5,
+    chapter: 6,
+    missionTypeLabel: 'FINALE',
     title: 'SUNSET OVER GANGA',
     reward: 5000,
     refillArmor: true,
@@ -214,6 +273,8 @@ export class StoryMissionManager {
   public bannerTitle: string | null = null;
   public bannerSubtitle: string | null = null;
   public bannerTimer = 0;
+  public timerActive = false;
+  public timeRemainingSec = 0;
   private stepInitialized = false;
   private stepTargetsTotal = 0;
 
@@ -224,6 +285,8 @@ export class StoryMissionManager {
     this.bannerTitle = 'CHAPTER 1 · MARINE DRIVE PICKUP';
     this.bannerSubtitle = 'JP GANGA PATH STORY';
     this.bannerTimer = 3.2;
+    this.timerActive = false;
+    this.timeRemainingSec = 0;
     this.stepInitialized = false;
     this.stepTargetsTotal = 0;
   }
@@ -244,9 +307,11 @@ export class StoryMissionManager {
       stepChanged: false,
       missionCompleted: false,
       campaignCompleted: false,
+      timedOutReset: false,
       rewardEarned: 0,
       refillArmor: false,
       spawnTargets: null,
+      spawnVehicle: null,
       enforceMinWantedStars: null,
     };
 
@@ -263,18 +328,41 @@ export class StoryMissionManager {
     const step = this.getCurrentStep();
     if (!mission || !step) return result;
 
-    // Trigger one-time step entry hooks (enemy spawns, minimum wanted level)
+    // Trigger one-time step entry hooks (enemy spawns, target vehicles, timed race clock, wanted stars)
     if (!this.stepInitialized) {
       this.stepInitialized = true;
+      if (step.timeLimitSec && step.timeLimitSec > 0) {
+        this.timerActive = true;
+        this.timeRemainingSec = step.timeLimitSec;
+      }
       if (step.spawnTargets && step.spawnTargets.length > 0) {
         this.stepTargetsTotal = step.spawnTargets.length;
         result.spawnTargets = step.spawnTargets;
       } else {
         this.stepTargetsTotal = 0;
       }
+      if (step.spawnVehicle) {
+        result.spawnVehicle = step.spawnVehicle;
+      }
       if (step.minWantedStars && input.wantedStars < step.minWantedStars) {
         result.enforceMinWantedStars = step.minWantedStars;
-        return result; // Wait until next tick so wanted stars apply before checking clear_wanted
+        return result;
+      }
+    }
+
+    // Handle active timed mission countdown
+    if (this.timerActive) {
+      this.timeRemainingSec = Math.max(0, this.timeRemainingSec - input.dt);
+      if (this.timeRemainingSec <= 0) {
+        this.stepIndex = 0;
+        this.stepInitialized = false;
+        this.timerActive = false;
+        this.bannerTitle = 'TIME UP — RETRY SPRINT';
+        this.bannerSubtitle = 'HIT ALL 3 CHECKPOINTS BEFORE THE CLOCK EXPIRES';
+        this.bannerTimer = 3.2;
+        result.timedOutReset = true;
+        result.stepChanged = true;
+        return result;
       }
     }
 
@@ -283,8 +371,11 @@ export class StoryMissionManager {
       case 'enter_vehicle':
         stepComplete = input.isDriving;
         break;
+      case 'hijack_vehicle':
+        stepComplete = input.isDrivingMissionVehicle;
+        break;
       case 'reach_point': {
-        if (step.targetPos) {
+        if (step.targetPos && (!step.requireTargetVehicle || input.isDrivingMissionVehicle)) {
           const dist = Math.hypot(
             input.playerX - step.targetPos.x,
             input.playerZ - step.targetPos.z,
@@ -294,7 +385,6 @@ export class StoryMissionManager {
         break;
       }
       case 'eliminate_targets':
-        // Ensure targets have spawned before marking eliminated
         stepComplete =
           !result.spawnTargets &&
           this.stepTargetsTotal > 0 &&
@@ -313,6 +403,8 @@ export class StoryMissionManager {
     this.stepIndex++;
 
     if (this.stepIndex >= mission.steps.length) {
+      this.timerActive = false;
+      this.timeRemainingSec = 0;
       result.missionCompleted = true;
       result.rewardEarned = mission.reward;
       result.refillArmor = Boolean(mission.refillArmor);
@@ -340,6 +432,8 @@ export class StoryMissionManager {
     playerX: number,
     playerZ: number,
     activeMissionTargetsRemaining: number,
+    missionVehiclePos: Vec2 | null = null,
+    isDrivingMissionVehicle = false,
   ): MissionHudState {
     if (this.campaignComplete) {
       return {
@@ -347,11 +441,13 @@ export class StoryMissionManager {
         campaignComplete: true,
         chapter: STORY_MISSIONS.length,
         totalChapters: STORY_MISSIONS.length,
+        missionTypeLabel: 'COMPLETE',
         title: 'FREE ROAM · PATNA',
-        objective: 'All 5 story missions completed',
+        objective: 'All 6 story missions completed',
         dialogue: 'Meera: JP Ganga Path is yours, Kabir. Enjoy the riverfront!',
         distanceMeters: null,
-        progressText: '5/5',
+        progressText: '6/6',
+        timeRemainingSec: null,
         targetPos: null,
         bannerTitle: this.bannerTitle,
         bannerSubtitle: this.bannerSubtitle,
@@ -360,7 +456,17 @@ export class StoryMissionManager {
 
     const mission = this.getCurrentMission()!;
     const step = this.getCurrentStep()!;
-    const targetPos = step.targetPos ?? null;
+
+    // If step requires hijacking/driving the mission vehicle and player isn't inside yet, point to the vehicle!
+    let targetPos: Vec2 | null = step.targetPos ?? null;
+    let objectiveText = step.objective;
+    if (step.kind === 'hijack_vehicle' && missionVehiclePos) {
+      targetPos = missionVehiclePos;
+    } else if (step.requireTargetVehicle && !isDrivingMissionVehicle && missionVehiclePos) {
+      targetPos = missionVehiclePos;
+      objectiveText = 'Get back in the Syndicate Sabre Turbo [F]';
+    }
+
     const distanceMeters = targetPos
       ? Math.round(Math.hypot(playerX - targetPos.x, playerZ - targetPos.z))
       : null;
@@ -378,11 +484,13 @@ export class StoryMissionManager {
       campaignComplete: false,
       chapter: mission.chapter,
       totalChapters: STORY_MISSIONS.length,
+      missionTypeLabel: mission.missionTypeLabel,
       title: mission.title,
-      objective: step.objective,
+      objective: objectiveText,
       dialogue: step.dialogue,
       distanceMeters,
       progressText,
+      timeRemainingSec: this.timerActive ? Math.ceil(this.timeRemainingSec) : null,
       targetPos,
       bannerTitle: this.bannerTitle,
       bannerSubtitle: this.bannerSubtitle,

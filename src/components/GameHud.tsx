@@ -57,8 +57,8 @@ export function GameHud({
         />
       )}
 
-      {/* Story Mission Objective & Dialogue Card (Top-Left Desktop / Below Minimap on Mobile) */}
-      {hud.mission && (
+      {/* Story Mission Objective & Dialogue Card (Story Mode Only) */}
+      {hud.playMode === 'story' && hud.mission && (
         <div
           data-testid="mission-tracker"
           className="fixed flex flex-col gap-1 px-3 py-2"
@@ -75,23 +75,43 @@ export function GameHud({
               : {
                   top: '20px',
                   left: '20px',
-                  maxWidth: '305px',
+                  maxWidth: '310px',
                   backgroundColor: 'rgba(18, 13, 28, 0.84)',
                   borderLeft: '3px solid #ffc83d',
                   borderRadius: 3,
                 }
           }
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="hud-kicker text-[#ffc83d]">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="hud-kicker text-[#ffc83d] whitespace-nowrap">
               {hud.mission.campaignComplete
                 ? 'STORY COMPLETE'
-                : `MISSION ${hud.mission.chapter}/${hud.mission.totalChapters}`}
+                : touchControlsEnabled
+                  ? `CH ${hud.mission.chapter}/${hud.mission.totalChapters} · ${hud.mission.missionTypeLabel}`
+                  : `MISSION ${hud.mission.chapter}/${hud.mission.totalChapters} · ${hud.mission.missionTypeLabel}`}
             </span>
-            {hud.mission.progressText && (
-              <span className="text-[10px] font-extrabold tracking-wider text-[#2ee5d5] tabular-nums">
-                {hud.mission.progressText}
+            {hud.mission.timeRemainingSec !== null ? (
+              <span
+                data-testid="mission-timer"
+                className="text-[11px] font-black tracking-wider tabular-nums px-1.5 py-0.5"
+                style={{
+                  backgroundColor:
+                    hud.mission.timeRemainingSec <= 10
+                      ? 'rgba(255, 77, 109, 0.25)'
+                      : 'rgba(255, 200, 61, 0.2)',
+                  color: hud.mission.timeRemainingSec <= 10 ? '#ff4d6d' : '#ffc83d',
+                  borderRadius: 2,
+                }}
+              >
+                {Math.floor(hud.mission.timeRemainingSec / 60)}:
+                {(hud.mission.timeRemainingSec % 60).toString().padStart(2, '0')}
               </span>
+            ) : (
+              hud.mission.progressText && (
+                <span className="text-[10px] font-extrabold tracking-wider text-[#2ee5d5] tabular-nums whitespace-nowrap">
+                  {hud.mission.progressText}
+                </span>
+              )
             )}
           </div>
           <div className="font-display text-lg sm:text-xl leading-none tracking-wider text-[#fff8ed]">
@@ -114,15 +134,15 @@ export function GameHud({
       )}
 
       {/* Top-Center Transient Mission Passed / Story Banner */}
-      {hud.mission?.bannerTitle && (
+      {hud.playMode === 'story' && hud.mission?.bannerTitle && (
         <div
           data-testid="mission-banner"
           className="fixed left-1/2 -translate-x-1/2 px-4 sm:px-6 py-1.5 sm:py-2 text-center max-w-[92vw]"
           style={{
             top: touchControlsEnabled
               ? hud.dispatchBanner
-                ? '336px'
-                : '296px'
+                ? '356px'
+                : '316px'
               : hud.dispatchBanner
                 ? '56px'
                 : '18px',

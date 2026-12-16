@@ -303,7 +303,7 @@ export function MobileControls({
                   e.stopPropagation();
                   onInteract();
                 }}
-                className="pointer-events-auto absolute -top-12 right-1 flex items-center gap-1.5 px-3.5 py-2 rounded-sm font-display text-lg tracking-wider active:scale-95"
+                className="pointer-events-auto absolute -top-16 right-1 flex items-center gap-1.5 px-3.5 py-2 rounded-sm font-display text-lg tracking-wider active:scale-95"
                 style={{
                   backgroundColor: '#2ee5d5',
                   color: '#120b1d',

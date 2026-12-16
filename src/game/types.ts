@@ -2,6 +2,8 @@ import type { MissionHudState } from './storyMissions';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
+export type GamePlayMode = 'story' | 'freeplay';
+
 export type PlayerMode = 'on_foot' | 'driving';
 
 export type PedState = 'wander' | 'idle' | 'flee' | 'ragdoll';
@@ -113,11 +115,13 @@ export interface HudSnapshot {
   playerZ: number;
   playerYaw: number;
   blips: MinimapBlip[];
-  mission: MissionHudState;
+  playMode: GamePlayMode;
+  mission: MissionHudState | null;
   gameOverReason: 'wasted' | 'busted' | null;
 }
 
 export interface RunSummary {
+  playMode: GamePlayMode;
   score: number;
   bestScore: number;
   peakWantedStars: number;

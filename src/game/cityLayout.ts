@@ -337,6 +337,63 @@ export function isPointInsideAnyBuilding(x: number, z: number, padding = 0): boo
   return false;
 }
 
+export interface SolidAabb {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+}
+
+export interface SolidCircle {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+// Solid architectural plaza fountain, stone planters, palm tree trunks, and highway gantry posts
+export const SOLID_PROP_AABBS: SolidAabb[] = [
+  // Sunset Spire / JP Ganga Plaza Limestone Reflecting Pool
+  { x: 0, z: 9.2, width: 10.5, depth: 6.2 },
+  // 4 Stone Planters
+  { x: -7.4, z: 9.2, width: 1.5, depth: 1.5 },
+  { x: 7.4, z: 9.2, width: 1.5, depth: 1.5 },
+  { x: -7.4, z: 13.4, width: 1.5, depth: 1.5 },
+  { x: 7.4, z: 13.4, width: 1.5, depth: 1.5 },
+];
+
+export const SOLID_PROP_CIRCLES: SolidCircle[] = [
+  // Palm tree trunks along boulevards, plaza, and boardwalk
+  { x: -14.5, z: 14.5, radius: 0.45 },
+  { x: 14.5, z: 14.5, radius: 0.45 },
+  { x: -14.5, z: -14.5, radius: 0.45 },
+  { x: 14.5, z: -14.5, radius: 0.45 },
+  { x: -14.5, z: 33.5, radius: 0.45 },
+  { x: 14.5, z: 33.5, radius: 0.45 },
+  { x: -80, z: 84, radius: 0.45 },
+  { x: -58, z: 84, radius: 0.45 },
+  { x: -36, z: 84, radius: 0.45 },
+  { x: -14, z: 84, radius: 0.45 },
+  { x: 8, z: 84, radius: 0.45 },
+  { x: 30, z: 84, radius: 0.45 },
+  { x: 52, z: 84, radius: 0.45 },
+  { x: 74, z: 84, radius: 0.45 },
+  { x: -33.5, z: -33.5, radius: 0.45 },
+  { x: -33.5, z: 14.5, radius: 0.45 },
+  { x: 33.5, z: -33.5, radius: 0.45 },
+  { x: 33.5, z: 14.5, radius: 0.45 },
+  { x: -33.5, z: 62.5, radius: 0.45 },
+  { x: 33.5, z: 62.5, radius: 0.45 },
+  { x: -82, z: -24, radius: 0.45 },
+  { x: -82, z: 24, radius: 0.45 },
+  { x: 82, z: -24, radius: 0.45 },
+  { x: 82, z: 24, radius: 0.45 },
+  // JP Ganga Path Highway Gantry Steel Posts (outside 7m road half-width)
+  { x: -31.8, z: 8, radius: 0.35 },
+  { x: -16.2, z: 8, radius: 0.35 },
+  { x: 0, z: 64.2, radius: 0.35 },
+  { x: 0, z: 79.8, radius: 0.35 },
+];
+
 export interface CollisionResult {
   x: number;
   z: number;
@@ -356,74 +413,100 @@ export function resolveCircleBuildings(
   let normalX = 0;
   let normalZ = 0;
 
-  // World natural boundaries (ocean shoreline south, outer boulevard perimeter N/E/W)
-  const minX = -WORLD_HALF_SIZE + radius;
-  const maxX = WORLD_HALF_SIZE - radius;
-  const minZ = -WORLD_HALF_SIZE + radius;
-  const maxZ = OCEAN_START_Z - 1.5 - radius;
+  // Two-pass solver eliminates corner snagging between adjacent buildings & props
+  for (let pass = 0; pass < 2; pass++) {
+    // World natural boundaries (ocean shoreline south, outer boulevard perimeter N/E/W)
+    const minX = -WORLD_HALF_SIZE + radius;
+    const maxX = WORLD_HALF_SIZE - radius;
+    const minZ = -WORLD_HALF_SIZE + radius;
+    const maxZ = OCEAN_START_Z - 1.5 - radius;
 
-  if (rx < minX) {
-    rx = minX;
-    hit = true;
-    normalX = 1;
-  } else if (rx > maxX) {
-    rx = maxX;
-    hit = true;
-    normalX = -1;
-  }
-  if (rz < minZ) {
-    rz = minZ;
-    hit = true;
-    normalZ = 1;
-  } else if (rz > maxZ) {
-    rz = maxZ;
-    hit = true;
-    normalZ = -1;
-  }
-
-  for (const b of CITY_BUILDINGS) {
-    const minBX = b.x - b.width * 0.5;
-    const maxBX = b.x + b.width * 0.5;
-    const minBZ = b.z - b.depth * 0.5;
-    const maxBZ = b.z + b.depth * 0.5;
-
-    const closestX = Math.max(minBX, Math.min(rx, maxBX));
-    const closestZ = Math.max(minBZ, Math.min(rz, maxBZ));
-    const dx = rx - closestX;
-    const dz = rz - closestZ;
-    const distSq = dx * dx + dz * dz;
-
-    if (distSq < radius * radius) {
+    if (rx < minX) {
+      rx = minX;
       hit = true;
-      if (distSq > 1e-6) {
-        const dist = Math.sqrt(distSq);
-        const push = radius - dist;
-        const nx = dx / dist;
-        const nz = dz / dist;
+      normalX = 1;
+    } else if (rx > maxX) {
+      rx = maxX;
+      hit = true;
+      normalX = -1;
+    }
+    if (rz < minZ) {
+      rz = minZ;
+      hit = true;
+      normalZ = 1;
+    } else if (rz > maxZ) {
+      rz = maxZ;
+      hit = true;
+      normalZ = -1;
+    }
+
+    const resolveAabb = (cx: number, cz: number, w: number, d: number) => {
+      const minBX = cx - w * 0.5;
+      const maxBX = cx + w * 0.5;
+      const minBZ = cz - d * 0.5;
+      const maxBZ = cz + d * 0.5;
+
+      const closestX = Math.max(minBX, Math.min(rx, maxBX));
+      const closestZ = Math.max(minBZ, Math.min(rz, maxBZ));
+      const dx = rx - closestX;
+      const dz = rz - closestZ;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq < radius * radius) {
+        hit = true;
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          const nx = dx / dist;
+          const nz = dz / dist;
+          rx += nx * push;
+          rz += nz * push;
+          normalX = nx;
+          normalZ = nz;
+        } else {
+          const penLeft = Math.abs(rx - minBX);
+          const penRight = Math.abs(maxBX - rx);
+          const penTop = Math.abs(rz - minBZ);
+          const penBottom = Math.abs(maxBZ - rz);
+          const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+          if (minPen === penLeft) {
+            rx = minBX - radius;
+            normalX = -1;
+          } else if (minPen === penRight) {
+            rx = maxBX + radius;
+            normalX = 1;
+          } else if (minPen === penTop) {
+            rz = minBZ - radius;
+            normalZ = -1;
+          } else {
+            rz = maxBZ + radius;
+            normalZ = 1;
+          }
+        }
+      }
+    };
+
+    for (const b of CITY_BUILDINGS) {
+      resolveAabb(b.x, b.z, b.width, b.depth);
+    }
+    for (const prop of SOLID_PROP_AABBS) {
+      resolveAabb(prop.x, prop.z, prop.width, prop.depth);
+    }
+    for (const cyl of SOLID_PROP_CIRCLES) {
+      const dx = rx - cyl.x;
+      const dz = rz - cyl.z;
+      const minD = radius + cyl.radius;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minD * minD && dSq > 1e-6) {
+        const d = Math.sqrt(dSq);
+        const nx = dx / d;
+        const nz = dz / d;
+        const push = minD - d;
         rx += nx * push;
         rz += nz * push;
+        hit = true;
         normalX = nx;
         normalZ = nz;
-      } else {
-        // Center is inside AABB: push out along shallowest axis
-        const penLeft = Math.abs(rx - minBX);
-        const penRight = Math.abs(maxBX - rx);
-        const penTop = Math.abs(rz - minBZ);
-        const penBottom = Math.abs(maxBZ - rz);
-        const minPen = Math.min(penLeft, penRight, penTop, penBottom);
-        if (minPen === penLeft) {
-          rx = minBX - radius;
-          normalX = -1;
-        } else if (minPen === penRight) {
-          rx = maxBX + radius;
-          normalX = 1;
-        } else if (minPen === penTop) {
-          rz = minBZ - radius;
-          normalZ = -1;
-        } else {
-          rz = maxBZ + radius;
-          normalZ = 1;
-        }
       }
     }
   }

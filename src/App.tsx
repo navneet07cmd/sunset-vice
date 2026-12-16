@@ -44,17 +44,20 @@ const INITIAL_HUD: HudSnapshot = {
   playerZ: 32.8,
   playerYaw: 0,
   blips: [],
+  playMode: 'story',
   mission: {
     active: true,
     campaignComplete: false,
     chapter: 1,
-    totalChapters: 5,
+    totalChapters: 6,
+    missionTypeLabel: 'PICKUP',
     title: 'MARINE DRIVE PICKUP',
     objective: 'Enter the red Vice Turismo GT [F]',
     dialogue:
       'Meera: Welcome back to JP Ganga Path, Kabir. Hop in your ride—Vikram Rai’s crew is moving fast.',
     distanceMeters: 4,
     progressText: 'STEP 1/2',
+    timeRemainingSec: null,
     targetPos: { x: -6.8, z: 29.4 },
     bannerTitle: null,
     bannerSubtitle: null,
@@ -104,12 +107,14 @@ export default function App() {
 
     const params = new URLSearchParams(window.location.search);
     const autoStart = params.get('autostart') === '1';
+    const initialMode = params.get('mode') === 'freeplay' ? 'freeplay' : 'story';
 
     const world = new SunsetViceWorld(
       mount,
       (snapshot) => setHud(snapshot),
       (summary) => setRunSummary(summary),
       autoStart,
+      initialMode,
     );
     worldRef.current = world;
 
@@ -119,9 +124,14 @@ export default function App() {
     };
   }, []);
 
-  const handleStart = useCallback(() => {
+  const handleStartStory = useCallback(() => {
     setRunSummary(null);
-    worldRef.current?.startGame();
+    worldRef.current?.startGame('story');
+  }, []);
+
+  const handleStartFreePlay = useCallback(() => {
+    setRunSummary(null);
+    worldRef.current?.startGame('freeplay');
   }, []);
 
   const handleRestart = useCallback(() => {
@@ -211,7 +221,8 @@ export default function App() {
         <TitleScreen
           bestScore={hud.bestScore}
           touchControlsEnabled={touchControlsEnabled}
-          onStart={handleStart}
+          onStartStory={handleStartStory}
+          onStartFreePlay={handleStartFreePlay}
         />
       )}
 
@@ -245,6 +256,7 @@ export default function App() {
 
       {hud.phase === 'paused' && (
         <PauseModal
+          playMode={hud.playMode}
           onResume={handleResume}
           onRestart={handleRestart}
           onTitle={handleTitle}

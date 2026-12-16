@@ -10,6 +10,8 @@ import {
   createVehicleBody,
   stepVehiclePhysics,
   computeLeftDoorExitPosition,
+  computeVehicleHijackExitPosition,
+  resolveVehiclePairCollision,
   getVehicleGearLabel,
 } from './vehiclePhysics';
 import { WeaponSystem, HealthComponent, WEAPON_SPECS } from './weapons';
@@ -79,7 +81,7 @@ test('isPositionOutOfCameraView filters spawns behind/outside camera FOV', () =>
   assert.equal(isPositionOutOfCameraView({ x: 0, z: 10 }, camPos, camFwd), false);
 });
 
-test('VehiclePhysics supports acceleration, reverse, steering, handbrake drift, and left-door exit', () => {
+test('VehiclePhysics supports acceleration, reverse, steering, handbrake drift, impulse collisions, and driver exits', () => {
   const spec = VEHICLE_SPECS.sports;
   const body = createVehicleBody(-24, 24, 0); // on open road facing North (-Z)
 
@@ -110,6 +112,20 @@ test('VehiclePhysics supports acceleration, reverse, steering, handbrake drift, 
   const parked = createVehicleBody(-24, 24, 0);
   const exit = computeLeftDoorExitPosition(parked, spec);
   assert.ok(exit.x < parked.x - 1.5, 'left door exit should place player to driver left (-X)');
+
+  // Hijack exit places ejected NPC driver on opposite door from player
+  const hijackExit = computeVehicleHijackExitPosition(parked, spec, -27, 24);
+  assert.ok(hijackExit.x > parked.x + 1.5, 'ejected driver should exit opposite side from left-approaching player');
+
+  // Impulse-based vehicle-to-vehicle collision transfers momentum & separates hulls
+  const carA = createVehicleBody(-24, 24, 0);
+  carA.vz = -18;
+  const carB = createVehicleBody(-22.8, 21.6, Math.PI * 0.45);
+  const pairOutcome = resolveVehiclePairCollision(carA, VEHICLE_SPECS.muscle, carB, VEHICLE_SPECS.sedan);
+  assert.equal(pairOutcome.collided, true);
+  assert.ok(pairOutcome.impactSpeed > 5, 'ramming should register high impact speed');
+  assert.ok(carB.vz < -2, 'target car must receive forward momentum impulse');
+  assert.ok(Math.abs(carB.yaw - Math.PI * 0.45) > 0.001, 'off-center crash should induce realistic yaw deflection');
 });
 
 test('WeaponSystem handles ADS spread, ammo consumption, reload, and HealthComponent ragdoll KO', () => {
@@ -146,7 +162,7 @@ test('WeaponSystem handles ADS spread, ammo consumption, reload, and HealthCompo
   assert.equal(npcHealth.ragdollTriggered, true);
 });
 
-test('CityLayout traffic lights cycle cleanly, buildings block LOS, and spawn is collision-free', () => {
+test('CityLayout traffic lights cycle cleanly, buildings block LOS, and plaza props collide', () => {
   const tl = createTrafficLightController();
   assert.equal(getLightColorForAxis(tl.phase, 'ns'), 'green');
   assert.equal(getLightColorForAxis(tl.phase, 'ew'), 'red');
@@ -163,6 +179,10 @@ test('CityLayout traffic lights cycle cleanly, buildings block LOS, and spawn is
   const spire = CITY_BUILDINGS[0];
   const pushed = resolveCircleBuildings(spire.x, spire.z, 0.5);
   assert.equal(pushed.hit, true);
+
+  // Plaza reflecting pool prop is solid
+  const poolHit = resolveCircleBuildings(0, 9.2, 0.5);
+  assert.equal(poolHit.hit, true);
 
   // LOS across Sunset Spire is blocked; LOS down open road x=-24 is clear
   assert.equal(hasLineOfSight(spire.x, spire.z - 20, spire.x, spire.z + 20), false);
