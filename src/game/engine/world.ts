@@ -50,7 +50,7 @@ import {
   type VehicleSpec,
 } from '../vehiclePhysics';
 import { WantedManager, isPositionOutOfCameraView } from '../wantedManager';
-import { HealthComponent, WEAPON_ORDER, WeaponSystem } from '../weapons';
+import { HealthComponent, MUZZLE_LOCAL_OFFSETS, WEAPON_ORDER, WeaponSystem } from '../weapons';
 import {
   clearMobileEdgeTriggers,
   createEmptyMobileInput,
@@ -61,6 +61,32 @@ import {
 import { SoundEngine } from './audio';
 import { buildCityEnvironment } from './cityBuilder';
 import {
+  DEFAULT_PLAYER_NAME,
+  formatPlayerDialogue,
+  loadSavedPlayerName,
+  sanitizePlayerName,
+  savePlayerName,
+} from '../playerProfile';
+import {
+  CROWD_CHARACTERS,
+  DIALOGUE_MAX_HEAR_DIST,
+  HERO_CHARACTER,
+  computeDialogueVolume,
+  findNearestTalkableNpc,
+  pickBestSystemVoice,
+  pickDialogueLine,
+  resolveActorActorCollision,
+  splitSpeechChunks,
+  type CharacterArchetype,
+  type DialogueHudState,
+} from '../characters';
+import {
+  getNextWeatherCycleTime,
+  sampleWeatherState,
+  type SampledWeatherState,
+} from '../weather';
+import {
+  applyHumanoidStumble,
   createHumanoidRig,
   createVehicleRig,
   updateHumanoidPose,
@@ -104,6 +130,7 @@ interface VehicleEntity {
 
 interface PedestrianEntity {
   id: string;
+  archetype: CharacterArchetype;
   rig: HumanoidRig;
   health: HealthComponent;
   state: PedState;
@@ -121,6 +148,10 @@ interface PedestrianEntity {
   fleeOriginZ: number;
   respawnTimer: number;
   pooledCulled: boolean;
+  lineIndex: number;
+  talkTimer: number;
+  talkPhase: number;
+  bumpCooldown: number;
 }
 
 interface PoliceEntity {
@@ -226,6 +257,21 @@ export class SunsetViceWorld {
   private raycaster = new THREE.Raycaster();
   private muzzlePointLight: THREE.PointLight;
   private sunLight: THREE.DirectionalLight;
+  private hemiLight: THREE.HemisphereLight;
+  private rimLight: THREE.DirectionalLight;
+  private skyUniforms: {
+    uSunDir: { value: THREE.Vector3 };
+    uZenithColor: { value: THREE.Color };
+    uMidSkyColor: { value: THREE.Color };
+    uHorizonColor: { value: THREE.Color };
+    uSunWarmColor: { value: THREE.Color };
+    uCloudCover: { value: number };
+  } | null = null;
+  private rainLines: THREE.LineSegments | null = null;
+  private rainPositions: Float32Array | null = null;
+  private weatherCycleSec = 4; // Start on bright Sunny Day, smoothly cycles through Dusk -> Night -> Dawn -> Monsoon Rain
+  private currentWeather: SampledWeatherState = sampleWeatherState(4);
+  private weatherFogColor = new THREE.Color(0xd2e1ee);
   private missionBeaconGroup: THREE.Group;
   private missionBeaconDiamond: THREE.Mesh;
   private missionBeaconRing: THREE.Mesh;
@@ -245,6 +291,7 @@ export class SunsetViceWorld {
   private hitMarkerTimer = 0;
 
   // Player State
+  private playerName = DEFAULT_PLAYER_NAME;
   private playerRig!: HumanoidRig;
   private playerHealth = new HealthComponent(100, 50);
   private playerX = -10;
@@ -262,6 +309,13 @@ export class SunsetViceWorld {
   private vehicleInteractCooldown = 0;
   private footstepTimer = 0;
   private currentVehicle: VehicleEntity | null = null;
+  private activeDialogue: DialogueHudState | null = null;
+  private activeDialogueTimer = 0;
+  private activeTalkPedId: string | null = null;
+  private talkLineCooldown = 0;
+  private speechSessionId = 0;
+  private speechVoices: SpeechSynthesisVoice[] = [];
+  private onVoicesChangedBound: (() => void) | null = null;
 
   // Camera Rig State (Spring-Arm Orbit + ADS + Vehicle Chase)
   private camYaw = 0;
@@ -313,6 +367,8 @@ export class SunsetViceWorld {
     try {
       const saved = window.localStorage.getItem(BEST_SCORE_KEY);
       if (saved) this.bestScore = Math.max(0, parseInt(saved, 10) || 0);
+      const savedName = loadSavedPlayerName();
+      if (savedName) this.playerName = savedName;
     } catch {
       // Ignore storage errors
     }
@@ -354,8 +410,8 @@ export class SunsetViceWorld {
     this.camera = new THREE.PerspectiveCamera(58, width / height, 0.15, 1100);
 
     // 4. Natural Real-World Coastal Daylight Lighting Rig
-    const hemiLight = new THREE.HemisphereLight(0xaad4f5, 0x6b645c, 1.0);
-    this.scene.add(hemiLight);
+    this.hemiLight = new THREE.HemisphereLight(0xaad4f5, 0x6b645c, 1.0);
+    this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff1dc, 2.55);
     this.sunLight.position.copy(sunVec).multiplyScalar(110);
@@ -376,9 +432,9 @@ export class SunsetViceWorld {
     this.scene.add(this.sunLight.target);
 
     // Subtle cool sky bounce rim light
-    const rimLight = new THREE.DirectionalLight(0x9bc4e8, 0.45);
-    rimLight.position.set(-55, 38, -45);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight(0x9bc4e8, 0.45);
+    this.rimLight.position.set(-55, 38, -45);
+    this.scene.add(this.rimLight);
 
     // Muzzle flash transient light
     this.muzzlePointLight = new THREE.PointLight(0xffd27d, 0, 12, 2);
@@ -432,18 +488,19 @@ export class SunsetViceWorld {
     this.particles = new ParticlePool();
     this.scene.add(this.particles.mesh);
 
-    // 6. Player & Living City Entities (Realistic real-world wardrobe)
+    // 6. Hero Protagonist Aarav (Open beige trench coat, charcoal hoodie, dark glasses, fingerless gloves, combat boots)
     this.playerRig = createHumanoidRig(
       'player',
       {
-        jacket: 0x25384a, // Tailored charcoal-slate bomber jacket
-        pants: 0x1f242d, // Dark denim
-        skin: 0xdca885,
-        hair: 0x211914,
-        accent: 0xedeae4, // Off-white tee
+        jacket: HERO_CHARACTER.appearance.topColor,
+        pants: HERO_CHARACTER.appearance.bottomColor,
+        skin: HERO_CHARACTER.appearance.skin,
+        hair: HERO_CHARACTER.appearance.hair,
+        accent: HERO_CHARACTER.appearance.innerColor,
       },
       this.textures.contactShadowMap,
       !this.isSoftwareGl,
+      HERO_CHARACTER.appearance,
     );
     this.scene.add(this.playerRig.group);
 
@@ -463,9 +520,146 @@ export class SunsetViceWorld {
       this.updateTitleCamera(0);
     }
 
+    this.initRainSystem();
+    this.initSpeechVoices();
+    this.applyWeatherVisuals(0);
+
     this.renderer.render(this.scene, this.camera);
     this.lastTimestamp = performance.now();
     this.scheduleNextFrame();
+  }
+
+  private initSpeechVoices(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const loadVoices = () => {
+      try {
+        this.speechVoices = window.speechSynthesis.getVoices() || [];
+      } catch {
+        this.speechVoices = [];
+      }
+    };
+    loadVoices();
+    this.onVoicesChangedBound = loadVoices;
+    try {
+      window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+    } catch {
+      // Ignore if unsupported
+    }
+  }
+
+  private initRainSystem(): void {
+    const dropCount = this.isSoftwareGl ? 180 : 650;
+    const positions = new Float32Array(dropCount * 6);
+    for (let i = 0; i < dropCount; i++) {
+      const rx = (Math.random() - 0.5) * 62;
+      const ry = Math.random() * 28;
+      const rz = (Math.random() - 0.5) * 62;
+      const len = 0.7 + Math.random() * 0.55;
+      const base = i * 6;
+      positions[base] = rx;
+      positions[base + 1] = ry;
+      positions[base + 2] = rz;
+      positions[base + 3] = rx - 0.14;
+      positions[base + 4] = ry - len;
+      positions[base + 5] = rz + 0.08;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xcbe2f8,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.frustumCulled = false;
+    lines.visible = false;
+    this.rainPositions = positions;
+    this.rainLines = lines;
+    this.scene.add(lines);
+  }
+
+  public cycleWeather(): void {
+    this.weatherCycleSec = getNextWeatherCycleTime(this.weatherCycleSec);
+    this.applyWeatherVisuals(0);
+    this.emitHudSnapshot();
+  }
+
+  private applyWeatherVisuals(dt: number): void {
+    const w = sampleWeatherState(this.weatherCycleSec);
+    this.currentWeather = w;
+
+    const phi = THREE.MathUtils.degToRad(90 - w.sunElevationDeg);
+    const theta = THREE.MathUtils.degToRad(w.sunAzimuthDeg);
+    _v3a.setFromSphericalCoords(1, phi, theta).normalize();
+
+    if (this.skyUniforms) {
+      this.skyUniforms.uSunDir.value.copy(_v3a);
+      this.skyUniforms.uZenithColor.value.setHex(w.zenithColor);
+      this.skyUniforms.uMidSkyColor.value.setHex(w.midSkyColor);
+      this.skyUniforms.uHorizonColor.value.setHex(w.horizonColor);
+      this.skyUniforms.uSunWarmColor.value.setHex(w.sunWarmColor);
+      this.skyUniforms.uCloudCover.value = w.rainIntensity * 0.42 + (w.weather === 'mist' ? 0.18 : 0);
+    }
+
+    this.weatherFogColor.setHex(w.fogColor);
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.copy(this.weatherFogColor);
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(this.weatherFogColor);
+      this.scene.fog.density = w.fogDensity;
+    }
+
+    this.sunLight.color.setHex(w.sunLightColor);
+    this.sunLight.intensity = w.sunIntensity;
+    if (this.isSoftwareGl) {
+      this.sunLight.position.copy(_v3a).multiplyScalar(110);
+    }
+    this.hemiLight.color.setHex(w.hemiSkyColor);
+    this.hemiLight.groundColor.setHex(w.hemiGroundColor);
+    this.hemiLight.intensity = w.hemiIntensity;
+    this.rimLight.color.setHex(w.hemiSkyColor);
+    this.rimLight.intensity = Math.max(0.08, w.sunIntensity * 0.17);
+
+    // Update falling rain streaks following the player camera
+    if (this.rainLines && this.rainPositions) {
+      const active = w.rainIntensity > 0.04;
+      this.rainLines.visible = active;
+      const mat = this.rainLines.material as THREE.LineBasicMaterial;
+      mat.opacity = w.rainIntensity * 0.62;
+      if (active && dt > 0) {
+        const fallSpeed = 28 * dt;
+        const windX = -3.8 * dt;
+        const windZ = 1.8 * dt;
+        const pos = this.rainPositions;
+        const dropCount = pos.length / 6;
+        for (let i = 0; i < dropCount; i++) {
+          const base = i * 6;
+          pos[base] += windX;
+          pos[base + 1] -= fallSpeed;
+          pos[base + 2] += windZ;
+          pos[base + 3] += windX;
+          pos[base + 4] -= fallSpeed;
+          pos[base + 5] += windZ;
+          if (pos[base + 1] < 0) {
+            const len = pos[base + 1] - pos[base + 4];
+            const rx = (Math.random() - 0.5) * 62;
+            const ry = 22 + Math.random() * 8;
+            const rz = (Math.random() - 0.5) * 62;
+            pos[base] = rx;
+            pos[base + 1] = ry;
+            pos[base + 2] = rz;
+            pos[base + 3] = rx - 0.14;
+            pos[base + 4] = ry - len;
+            pos[base + 5] = rz + 0.08;
+          }
+        }
+        const attr = this.rainLines.geometry.getAttribute('position') as THREE.BufferAttribute;
+        attr.needsUpdate = true;
+      }
+      this.rainLines.position.set(this.playerX, 0, this.playerZ);
+    }
   }
 
   private addRealisticAtmosphericSky(): THREE.Vector3 {
@@ -475,17 +669,20 @@ export class SunsetViceWorld {
     const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta).normalize();
 
     const skyGeo = new THREE.SphereGeometry(850, 32, 20);
+    const uniforms = {
+      uSunDir: { value: sunDir.clone() },
+      uZenithColor: { value: new THREE.Color(0x2862a8) },
+      uMidSkyColor: { value: new THREE.Color(0x6da4d8) },
+      uHorizonColor: { value: new THREE.Color(0xd2dfea) },
+      uSunWarmColor: { value: new THREE.Color(0xffe7c4) },
+      uCloudCover: { value: 0.0 },
+    };
+    this.skyUniforms = uniforms;
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: {
-        uSunDir: { value: sunDir },
-        uZenithColor: { value: new THREE.Color(0x2862a8) },
-        uMidSkyColor: { value: new THREE.Color(0x6da4d8) },
-        uHorizonColor: { value: new THREE.Color(0xd2dfea) },
-        uSunWarmColor: { value: new THREE.Color(0xffe7c4) },
-      },
+      uniforms,
       vertexShader: `
         varying vec3 vWorldDir;
         void main() {
@@ -500,6 +697,7 @@ export class SunsetViceWorld {
         uniform vec3 uMidSkyColor;
         uniform vec3 uHorizonColor;
         uniform vec3 uSunWarmColor;
+        uniform float uCloudCover;
         varying vec3 vWorldDir;
 
         float hash(vec2 p) {
@@ -539,15 +737,16 @@ export class SunsetViceWorld {
           // Warm Mie scattering glow around sun & horizon
           float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
           col = mix(col, uSunWarmColor, pow(sunAmt, 5.0) * 0.45 * (1.0 - h * 0.5));
-          col += vec3(1.0, 0.96, 0.88) * smoothstep(0.9985, 0.9996, sunAmt) * 0.85;
+          col += vec3(1.0, 0.96, 0.88) * smoothstep(0.9985, 0.9996, sunAmt) * 0.85 * (1.0 - uCloudCover * 1.4);
 
-          // Subtle realistic high-altitude coastal cirrus & cumulus wisps
+          // Dynamic coastal clouds thickening smoothly in overcast / monsoon rain
           if (dir.y > 0.03) {
             vec2 uv = dir.xz / (dir.y + 0.18) * 1.45;
             float c = fbm(uv + vec2(2.4, -1.1));
-            float cloudMask = smoothstep(0.54, 0.78, c) * smoothstep(0.03, 0.18, dir.y) * (1.0 - smoothstep(0.65, 0.95, dir.y));
-            vec3 cloudCol = mix(vec3(0.92, 0.94, 0.97), vec3(1.0, 0.95, 0.88), pow(sunAmt, 2.0) * 0.65);
-            col = mix(col, cloudCol, cloudMask * 0.52);
+            float thresh = mix(0.54, 0.26, clamp(uCloudCover, 0.0, 1.0));
+            float cloudMask = smoothstep(thresh, thresh + 0.24, c) * smoothstep(0.03, 0.18, dir.y) * (1.0 - smoothstep(0.65, 0.95, dir.y));
+            vec3 cloudCol = mix(uHorizonColor * 1.08, uSunWarmColor, pow(sunAmt, 2.0) * 0.55);
+            col = mix(col, cloudCol, cloudMask * mix(0.52, 0.86, clamp(uCloudCover, 0.0, 1.0)));
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -682,43 +881,70 @@ export class SunsetViceWorld {
       v.driverPaletteIdx = idx % PED_PALETTES.length;
     });
 
-    // 3. 20 NavMesh Sidewalk Pedestrians wandering random reachable points across Patna blocks
-    for (let i = 0; i < 20; i++) {
+    // 3. All 21 Unique Street Characters wandering sidewalks & JP Ganga Plaza
+    // Explicitly place 4 signature characters near the starting plaza so the cast is immediately visible
+    const featuredSpots = new Map<string, [number, number]>([
+      ['arjun_jersey', [-6.2, 33.4]], // Arjun #30 nearby on south sidewalk
+      ['verma_suit', [-14.2, 33.2]], // R.K. Verma (suit & red tie) nearby
+      ['meera_summer', [-1.8, 12.8]], // Meera by JP Ganga Plaza fountain
+      ['kabir_denim', [-10.8, 14.5]], // Kabir near plaza steps
+    ]);
+    for (let i = 0; i < CROWD_CHARACTERS.length; i++) {
+      const archetype = CROWD_CHARACTERS[i];
       const loopIdx = i % SIDEWALK_LOOPS.length;
       const loop = SIDEWALK_LOOPS[loopIdx];
-      const nodeIdx = i % loop.length;
-      const nextNode = loop[(nodeIdx + 1) % loop.length];
-      const frac = 0.2 + ((i * 0.37) % 0.6);
-      const px = loop[nodeIdx].x + (nextNode.x - loop[nodeIdx].x) * frac;
-      const pz = loop[nodeIdx].z + (nextNode.z - loop[nodeIdx].z) * frac;
+      let px = 0;
+      let pz = 0;
+      const featuredPos = featuredSpots.get(archetype.id);
+      if (featuredPos) {
+        [px, pz] = featuredPos;
+      } else {
+        const nodeIdx = i % loop.length;
+        const nextNode = loop[(nodeIdx + 1) % loop.length];
+        const frac = 0.2 + ((i * 0.37) % 0.6);
+        px = loop[nodeIdx].x + (nextNode.x - loop[nodeIdx].x) * frac;
+        pz = loop[nodeIdx].z + (nextNode.z - loop[nodeIdx].z) * frac;
+      }
       const goal = pickRandomReachableSidewalkPoint(px, pz, loop, 18.0);
       const rig = createHumanoidRig(
         'civilian',
-        PED_PALETTES[i % PED_PALETTES.length],
+        {
+          jacket: archetype.appearance.topColor,
+          pants: archetype.appearance.bottomColor,
+          skin: archetype.appearance.skin,
+          hair: archetype.appearance.hair,
+          accent: archetype.appearance.accentColor,
+        },
         this.textures.contactShadowMap,
         !this.isSoftwareGl,
+        archetype.appearance,
       );
       rig.group.position.set(px, groundHeightAt(px, pz), pz);
       this.scene.add(rig.group);
       this.pedestrians.push({
         id: `ped_${++this.entityCounter}`,
+        archetype,
         rig,
         health: new HealthComponent(55, 0),
-        state: 'wander',
+        state: featuredPos ? 'idle' : 'wander',
         x: px,
         z: pz,
-        yaw: Math.atan2(-(goal.x - px), -(goal.z - pz)),
-        speed: 1.75 + (i % 4) * 0.2,
+        yaw: featuredPos ? Math.atan2(-(-10 - px), -(32.8 - pz)) : Math.atan2(-(goal.x - px), -(goal.z - pz)),
+        speed: 1.55 + (i % 5) * 0.16,
         walkPhase: i * 1.1,
         loopIdx,
         targetX: goal.x,
         targetZ: goal.z,
-        idleTimer: 0,
+        idleTimer: featuredPos ? 4.0 + (i % 4) * 1.2 : 0,
         fleeTimer: 0,
         fleeOriginX: 0,
         fleeOriginZ: 0,
         respawnTimer: 0,
         pooledCulled: false,
+        lineIndex: 0,
+        talkTimer: 0,
+        talkPhase: i * 0.9,
+        bumpCooldown: 0,
       });
     }
   }
@@ -770,6 +996,8 @@ export class SunsetViceWorld {
     this.wanted.reset();
     this.story.reset();
     this.weapons.reset();
+    // Start player free-handed; draw 9mm/SMG/Rifle anytime via [1][2][3] or HUD switcher
+    this.weapons.setHolstered(true);
     this.playerHealth.reset(50);
 
     this.playerMode = 'on_foot';
@@ -799,11 +1027,20 @@ export class SunsetViceWorld {
     this.hitstopTimer = 0;
     this.cameraTrauma = 0;
     this.hitMarkerTimer = 0;
+    this.activeDialogue = null;
+    this.activeDialogueTimer = 0;
+    this.activeTalkPedId = null;
+    this.talkLineCooldown = 0;
 
     this.playerRig.group.visible = true;
     this.playerRig.ragdollTimer = 0;
     this.playerRig.ragdollPitch = 0;
     this.playerRig.ragdollRoll = 0;
+    this.playerRig.stumblePitch = 0;
+    this.playerRig.stumbleRoll = 0;
+    this.playerRig.stumblePitchVel = 0;
+    this.playerRig.stumbleRollVel = 0;
+    this.playerRig.clothSwing = 0;
     this.playerRig.bodyPivot.position.y = 0.92;
     this.playerRig.bodyPivot.rotation.set(0, 0, 0);
     this.playerRig.group.position.set(this.playerX, this.playerY, this.playerZ);
@@ -821,9 +1058,19 @@ export class SunsetViceWorld {
     return this.playMode;
   }
 
-  public startGame(mode?: GamePlayMode): void {
+  public setPlayerName(rawName: string): void {
+    this.playerName = savePlayerName(rawName);
+    this.emitHudSnapshot();
+  }
+
+  public startGame(mode?: GamePlayMode, customPlayerName?: string): void {
     this.sound.unlock();
     this.clearInputs();
+    if (customPlayerName !== undefined) {
+      this.playerName = savePlayerName(customPlayerName);
+    } else {
+      this.playerName = sanitizePlayerName(this.playerName);
+    }
     const nextMode = mode ?? this.playMode;
     const modeChanged = nextMode !== this.playMode;
     this.playMode = nextMode;
@@ -897,6 +1144,19 @@ export class SunsetViceWorld {
     }
   }
 
+  public setHolstered(value: boolean): void {
+    if (this.phase !== 'playing' || this.playerMode !== 'on_foot') return;
+    if (this.weapons.setHolstered(value)) {
+      if (value) this.isAiming = false;
+      this.syncPlayerWeaponVisual();
+      this.emitHudSnapshot();
+    }
+  }
+
+  public toggleHolster(): void {
+    this.setHolstered(!this.weapons.holstered);
+  }
+
   // ==================== MOBILE TOUCH INPUT API ====================
   public setMobileMove(x: number, y: number, sprinting: boolean): void {
     this.mobileInput.moveX = x;
@@ -953,6 +1213,115 @@ export class SunsetViceWorld {
     this.mobileInput.radioJustPressed = true;
   }
 
+  public triggerTalk(): void {
+    if (this.phase !== 'playing' || this.playerMode !== 'on_foot') return;
+    if (this.talkLineCooldown > 0) return;
+    const ped = this.findNearestTalkablePed();
+    if (!ped) return;
+    this.startDialogueWithPed(ped, 'talk');
+    this.talkLineCooldown = 0.35;
+  }
+
+  private findNearestTalkablePed(): PedestrianEntity | null {
+    const candidates = this.pedestrians
+      .filter((p) => !p.pooledCulled && !p.health.isDead && p.state !== 'flee' && p.state !== 'ragdoll')
+      .map((p) => ({ ped: p, id: p.id, x: p.x, z: p.z, canTalk: true }));
+    const hit = findNearestTalkableNpc(this.playerX, this.playerZ, candidates, 4.4);
+    return hit ? hit.ped : null;
+  }
+
+  private cancelSpeech(): void {
+    this.speechSessionId += 1;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore if unavailable
+      }
+    }
+  }
+
+  private getActiveSpeakerDistance(): number {
+    if (!this.activeTalkPedId) return 0;
+    const ped = this.pedestrians.find((p) => p.id === this.activeTalkPedId);
+    if (!ped) return DIALOGUE_MAX_HEAR_DIST;
+    return Math.hypot(ped.x - this.playerX, ped.z - this.playerZ);
+  }
+
+  private speakNpcLine(text: string, archetype: CharacterArchetype): void {
+    if (this.sound.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const chunks = splitSpeechChunks(text);
+    if (chunks.length === 0) return;
+
+    const voices =
+      this.speechVoices.length > 0
+        ? this.speechVoices
+        : (() => {
+            try {
+              return window.speechSynthesis.getVoices() || [];
+            } catch {
+              return [];
+            }
+          })();
+    const voice = pickBestSystemVoice(voices, archetype.gender, archetype.voiceSeed);
+
+    this.cancelSpeech();
+    const mySession = this.speechSessionId;
+
+    const speakChunkAt = (idx: number) => {
+      if (mySession !== this.speechSessionId || idx >= chunks.length || this.sound.muted) return;
+      const dist = this.getActiveSpeakerDistance();
+      const vol = computeDialogueVolume(dist, DIALOGUE_MAX_HEAR_DIST) * 0.92;
+      if (vol <= 0.03) return;
+      try {
+        const utter = new SpeechSynthesisUtterance(chunks[idx]);
+        if (voice) {
+          utter.voice = voice;
+          if (voice.lang) utter.lang = voice.lang;
+        }
+        utter.pitch = archetype.voicePitch;
+        utter.rate = archetype.voiceRate;
+        utter.volume = Math.max(0.03, Math.min(1, vol));
+        utter.onend = () => {
+          if (mySession === this.speechSessionId && idx + 1 < chunks.length) {
+            speakChunkAt(idx + 1);
+          }
+        };
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignore if speech synthesis is blocked in browser/headless contexts
+      }
+    };
+
+    speakChunkAt(0);
+  }
+
+  private startDialogueWithPed(ped: PedestrianEntity, kind: 'talk' | 'bump'): void {
+    const picked = pickDialogueLine(ped.archetype, ped.lineIndex, kind, this.playerName);
+    this.activeTalkPedId = ped.id;
+    const dist = Math.hypot(ped.x - this.playerX, ped.z - this.playerZ);
+    const volRatio = computeDialogueVolume(dist, DIALOGUE_MAX_HEAR_DIST);
+    if (kind === 'talk') {
+      ped.lineIndex = picked.nextIndex;
+      ped.state = 'idle';
+      ped.idleTimer = 6.5;
+      ped.talkTimer = 5.4;
+      this.activeDialogueTimer = 6.2;
+    } else {
+      ped.talkTimer = 2.6;
+      this.activeDialogueTimer = 2.8;
+    }
+    // Face player smoothly when speaking
+    ped.yaw = Math.atan2(-(this.playerX - ped.x), -(this.playerZ - ped.z));
+    this.activeDialogue = {
+      ...picked.hud,
+      distanceMeters: Math.round(dist * 10) / 10,
+      volumeRatio: volRatio,
+    };
+    this.speakNpcLine(picked.text, ped.archetype);
+    this.emitHudSnapshot();
+  }
+
   public setMobileDriving(
     control: 'throttle' | 'brake' | 'steerLeft' | 'steerRight' | 'handbrake',
     held: boolean,
@@ -993,13 +1362,21 @@ export class SunsetViceWorld {
   }
 
   private syncPlayerWeaponVisual(): void {
+    const showAny = !this.weapons.holstered;
     for (const id of WEAPON_ORDER) {
-      this.playerRig.weaponMeshes[id].visible = id === this.weapons.activeWeapon;
+      this.playerRig.weaponMeshes[id].visible = showAny && id === this.weapons.activeWeapon;
     }
+    const offset = MUZZLE_LOCAL_OFFSETS[this.weapons.activeWeapon];
+    this.playerRig.muzzleFlashMesh.position.set(0, offset.y, offset.z);
   }
 
   // ==================== EVENT LISTENERS ====================
   private onKeyDown = (e: KeyboardEvent): void => {
+    const targetTag = (e.target as HTMLElement | null)?.tagName;
+    if (targetTag === 'INPUT' || targetTag === 'TEXTAREA') {
+      return;
+    }
+
     const code = e.code;
     if (
       ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code) &&
@@ -1009,8 +1386,6 @@ export class SunsetViceWorld {
     }
 
     if (this.phase === 'title' && (code === 'Enter' || code === 'Space')) {
-      e.preventDefault();
-      this.startGame();
       return;
     }
 
@@ -1242,8 +1617,11 @@ export class SunsetViceWorld {
     this.playerHealth.update(dt);
     this.updateTrafficLights(dt);
 
-    // Weapon hotkeys & reload
+    // Weapon hotkeys, free-hand holster, reload & weather cycle
     if (this.playerMode === 'on_foot') {
+      if (this.keysJustPressed.has('Digit0') || this.keysJustPressed.has('KeyH')) {
+        this.toggleHolster();
+      }
       if (this.keysJustPressed.has('Digit1')) this.selectWeapon('sidearm');
       if (this.keysJustPressed.has('Digit2')) this.selectWeapon('smg');
       if (this.keysJustPressed.has('Digit3')) this.selectWeapon('carbine');
@@ -1257,8 +1635,40 @@ export class SunsetViceWorld {
       this.emitHudSnapshot();
     }
 
+    if (this.keysJustPressed.has('KeyG')) {
+      this.cycleWeather();
+    }
+
     if (this.vehicleInteractCooldown > 0) {
       this.vehicleInteractCooldown = Math.max(0, this.vehicleInteractCooldown - dt);
+    }
+    if (this.talkLineCooldown > 0) {
+      this.talkLineCooldown = Math.max(0, this.talkLineCooldown - dt);
+    }
+    if (this.activeDialogue && this.activeTalkPedId) {
+      const dist = this.getActiveSpeakerDistance();
+      const vol = computeDialogueVolume(dist, DIALOGUE_MAX_HEAR_DIST);
+      this.activeDialogue.distanceMeters = Math.round(dist * 10) / 10;
+      this.activeDialogue.volumeRatio = vol;
+      if (dist > DIALOGUE_MAX_HEAR_DIST + 0.5) {
+        // Player walked out of earshot — fade/cancel voice and clear card cleanly
+        this.cancelSpeech();
+        this.activeDialogue = null;
+        this.activeTalkPedId = null;
+        this.activeDialogueTimer = 0;
+      }
+    }
+    if (this.activeDialogueTimer > 0) {
+      this.activeDialogueTimer = Math.max(0, this.activeDialogueTimer - dt);
+      if (this.activeDialogueTimer <= 0) {
+        this.activeDialogue = null;
+        this.activeTalkPedId = null;
+      }
+    }
+
+    // Talk to nearby character ('T')
+    if (this.playerMode === 'on_foot' && this.keysJustPressed.has('KeyT')) {
+      this.triggerTalk();
     }
 
     // Vehicle Enter / Exit interaction ('F' or mobile tap) with 0.2s cooldown gate
@@ -1289,13 +1699,24 @@ export class SunsetViceWorld {
     this.updateCameraRig(dt);
     this.updatePlayerVisual(dt);
 
+    // Advance dynamic time-of-day & weather cycle smoothly
+    this.weatherCycleSec += dt;
+    this.applyWeatherVisuals(dt);
+
     // Keep shadow frustum centered near player on GPU
     if (!this.isSoftwareGl) {
-      this.sunLight.position.set(this.playerX + 55, 68, this.playerZ + 42);
+      const phi = THREE.MathUtils.degToRad(90 - this.currentWeather.sunElevationDeg);
+      const theta = THREE.MathUtils.degToRad(this.currentWeather.sunAzimuthDeg);
+      _v3a.setFromSphericalCoords(1, phi, theta).normalize();
+      this.sunLight.position.set(
+        this.playerX + _v3a.x * 90,
+        Math.max(18, _v3a.y * 90),
+        this.playerZ + _v3a.z * 90,
+      );
       this.sunLight.target.position.set(this.playerX, 0, this.playerZ);
     }
 
-    // Continuous Web Audio loops (engine, tire screech, siren, radio)
+    // Continuous Web Audio loops (engine, tire screech, siren, radio, monsoon rain)
     const drvSpeed = this.currentVehicle ? this.currentVehicle.body.forwardSpeed : 0;
     const drvDrift = this.currentVehicle ? this.currentVehicle.body.isDrifting : false;
     this.sound.updateContinuous(
@@ -1305,6 +1726,7 @@ export class SunsetViceWorld {
       drvDrift,
       this.wanted.stars,
       this.phase === 'playing',
+      this.currentWeather.rainIntensity,
     );
 
     // Throttle React HUD updates to ~12 Hz (never 60 Hz!)
@@ -1445,6 +1867,45 @@ export class SunsetViceWorld {
         }
       }
     }
+
+    // Solid mass-weighted collisions between player & pedestrians (push + stumble + bump reaction!)
+    for (const ped of this.pedestrians) {
+      if (ped.pooledCulled || ped.health.isDead) continue;
+      const col = resolveActorActorCollision(
+        this.playerX,
+        this.playerZ,
+        0.44,
+        ped.x,
+        ped.z,
+        0.44,
+        HERO_CHARACTER.mass,
+        ped.archetype.mass,
+      );
+      if (!col.collided) continue;
+      this.playerX = col.ax;
+      this.playerZ = col.az;
+      ped.x = col.bx;
+      ped.z = col.bz;
+
+      const resolvedPed = resolveCircleBuildings(ped.x, ped.z, 0.42);
+      ped.x = resolvedPed.x;
+      ped.z = resolvedPed.z;
+
+      // Apply damped spring stumble lean proportional to bump speed
+      if (this.playerSpeed > 1.2 && ped.bumpCooldown <= 0) {
+        const pushScale = Math.min(1.5, this.playerSpeed / 3.8);
+        const cosP = Math.cos(ped.yaw);
+        const sinP = Math.sin(ped.yaw);
+        const localX = col.normalX * cosP - col.normalZ * sinP;
+        const localZ = col.normalX * sinP + col.normalZ * cosP;
+        applyHumanoidStumble(ped.rig, localX * pushScale, localZ * pushScale);
+        applyHumanoidStumble(this.playerRig, -col.normalX * 0.35, -col.normalZ * 0.35);
+        ped.bumpCooldown = 1.6;
+        if (ped.state !== 'flee' && this.activeTalkPedId !== ped.id && this.playerSpeed > 2.2) {
+          this.startDialogueWithPed(ped, 'bump');
+        }
+      }
+    }
   }
 
   private updatePlayerVisual(dt: number): void {
@@ -1468,17 +1929,29 @@ export class SunsetViceWorld {
       this.muzzlePointLight.intensity = 0;
     }
 
+    const playerTalking = Boolean(this.activeDialogue && this.activeDialogue.kind === 'talk' && this.activeTalkPedId);
+    const armed = !this.weapons.holstered;
+    const showWeapon = armed && (!playerTalking || this.isAiming || this.weapons.muzzleFlashTimer > 0);
+    const eq = this.weapons.activeWeapon;
+    this.playerRig.weaponMeshes.sidearm.visible = showWeapon && eq === 'sidearm';
+    this.playerRig.weaponMeshes.smg.visible = showWeapon && eq === 'smg';
+    this.playerRig.weaponMeshes.carbine.visible = showWeapon && eq === 'carbine';
+    const offset = MUZZLE_LOCAL_OFFSETS[eq];
+    this.playerRig.muzzleFlashMesh.position.set(0, offset.y, offset.z);
     updateHumanoidPose(
       this.playerRig,
       dt,
       this.playerSpeed,
       this.playerWalkPhase,
-      this.isAiming || this.weapons.muzzleFlashTimer > 0,
+      armed && (this.isAiming || this.weapons.muzzleFlashTimer > 0),
       false,
       this.playerHealth.isDead,
       this.playerHealth.hitFlashTimer,
       this.playerHealth.deathImpulseX,
       this.playerHealth.deathImpulseZ,
+      playerTalking,
+      this.elapsedTime,
+      HERO_CHARACTER.greetingAnim,
     );
   }
 
@@ -1656,15 +2129,23 @@ export class SunsetViceWorld {
       return;
     }
 
+    const archetype = CROWD_CHARACTERS[target.driverPaletteIdx % CROWD_CHARACTERS.length];
     const palette =
       target.driverKind === 'syndicate'
         ? { jacket: 0x18181b, pants: 0x0f172a, skin: 0xdca785, hair: 0x1c1917, accent: 0xef4444 }
-        : PED_PALETTES[target.driverPaletteIdx % PED_PALETTES.length];
+        : {
+            jacket: archetype.appearance.topColor,
+            pants: archetype.appearance.bottomColor,
+            skin: archetype.appearance.skin,
+            hair: archetype.appearance.hair,
+            accent: archetype.appearance.accentColor,
+          };
     const rig = createHumanoidRig(
       'civilian',
       palette,
       this.textures.contactShadowMap,
       !this.isSoftwareGl,
+      target.driverKind === 'syndicate' ? undefined : archetype.appearance,
     );
     rig.group.position.set(exitPos.x, groundY, exitPos.z);
     rig.group.rotation.y = exitYaw;
@@ -1676,6 +2157,7 @@ export class SunsetViceWorld {
 
     this.pedestrians.push({
       id: `ped_hijack_${++this.entityCounter}`,
+      archetype,
       rig,
       health: new HealthComponent(55, 0),
       state: 'flee',
@@ -1693,6 +2175,10 @@ export class SunsetViceWorld {
       fleeOriginZ: target.body.z,
       respawnTimer: 0,
       pooledCulled: false,
+      lineIndex: 0,
+      talkTimer: 0,
+      talkPhase: 0,
+      bumpCooldown: 0,
     });
 
     this.alertNearbyPedestrians(target.body.x, target.body.z, 14);
@@ -1940,14 +2426,17 @@ export class SunsetViceWorld {
 
     if (!wantsFire) return;
 
+    if (this.weapons.holstered) return;
+
     const shot = this.weapons.tryFire(this.isAiming);
     if (!shot.fired) {
       if (shot.dryFire) this.sound.playReload();
       return;
     }
 
-    // Snap character toward aim direction & trigger feedback
+    // Snap character toward aim direction, apply realistic gun recoil kickback & feedback
     this.playerYaw = this.camYaw;
+    this.playerRig.weaponRecoilZ = Math.min(0.11, spec.recoilKick * 0.24);
     this.sound.playGunshot(spec.id);
     this.cameraTrauma = Math.min(1, this.cameraTrauma + spec.recoilKick * 0.28);
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + spec.recoilKick * 0.025, -0.25, 0.92);
@@ -2617,6 +3106,9 @@ export class SunsetViceWorld {
       }
 
       ped.health.update(dt);
+      if (ped.bumpCooldown > 0) ped.bumpCooldown = Math.max(0, ped.bumpCooldown - dt);
+      if (ped.talkTimer > 0) ped.talkTimer = Math.max(0, ped.talkTimer - dt);
+      ped.talkPhase += dt;
 
       if (ped.health.isDead) {
         ped.state = 'ragdoll';
@@ -2652,6 +3144,16 @@ export class SunsetViceWorld {
           }
         }
         continue;
+      }
+
+      // Close active conversation gracefully if player walks far away
+      if (this.activeTalkPedId === ped.id) {
+        const dPlayer = Math.hypot(ped.x - this.playerX, ped.z - this.playerZ);
+        if (dPlayer > 6.8 || this.playerMode !== 'on_foot') {
+          this.activeTalkPedId = null;
+          this.activeDialogue = null;
+          this.activeDialogueTimer = 0;
+        }
       }
 
       // Speeding player vehicle threat detection within 800-unit equivalent radius
@@ -2690,7 +3192,20 @@ export class SunsetViceWorld {
 
         ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z), ped.z);
         ped.rig.group.rotation.y = ped.yaw;
-        updateHumanoidPose(ped.rig, dt, runSpd, ped.walkPhase, false, true, false, ped.health.hitFlashTimer);
+        updateHumanoidPose(
+          ped.rig,
+          dt,
+          runSpd,
+          ped.walkPhase,
+          false,
+          true,
+          false,
+          ped.health.hitFlashTimer,
+          0,
+          0,
+          false,
+          ped.talkPhase,
+        );
 
         if (ped.fleeTimer <= 0) {
           ped.state = 'wander';
@@ -2704,9 +3219,33 @@ export class SunsetViceWorld {
 
       if (ped.state === 'idle') {
         ped.idleTimer -= dt;
-        ped.rig.headGroup.rotation.y = Math.sin(this.elapsedTime * 1.8 + ped.walkPhase) * 0.35;
-        updateHumanoidPose(ped.rig, dt, 0, ped.walkPhase, false, false, false, ped.health.hitFlashTimer);
-        if (ped.idleTimer <= 0) {
+        if (this.activeTalkPedId === ped.id) {
+          const facePlayerYaw = Math.atan2(-(this.playerX - ped.x), -(this.playerZ - ped.z));
+          ped.yaw += angleDiff(facePlayerYaw, ped.yaw) * (1 - Math.exp(-7 * dt));
+          ped.rig.headGroup.rotation.y = 0;
+        } else if (ped.talkTimer > 0) {
+          ped.rig.headGroup.rotation.y = Math.sin(ped.talkPhase * 2.5) * 0.14;
+        } else {
+          ped.rig.headGroup.rotation.y = Math.sin(this.elapsedTime * 1.8 + ped.walkPhase) * 0.35;
+        }
+        ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z), ped.z);
+        ped.rig.group.rotation.y = ped.yaw;
+        updateHumanoidPose(
+          ped.rig,
+          dt,
+          0,
+          ped.walkPhase,
+          false,
+          false,
+          false,
+          ped.health.hitFlashTimer,
+          0,
+          0,
+          ped.talkTimer > 0,
+          ped.talkPhase,
+          ped.archetype.greetingAnim,
+        );
+        if (ped.idleTimer <= 0 && this.activeTalkPedId !== ped.id) {
           ped.rig.headGroup.rotation.y = 0;
           ped.state = 'wander';
         }
@@ -2723,9 +3262,9 @@ export class SunsetViceWorld {
         const nextGoal = pickRandomReachableSidewalkPoint(ped.x, ped.z, loop, 18.0);
         ped.targetX = nextGoal.x;
         ped.targetZ = nextGoal.z;
-        if (Math.random() < 0.32) {
+        if (Math.random() < 0.34) {
           ped.state = 'idle';
-          ped.idleTimer = 1.6 + Math.random() * 2.4;
+          ped.idleTimer = 1.8 + Math.random() * 2.6;
         }
       } else {
         const dirX = dx / dist;
@@ -2743,7 +3282,65 @@ export class SunsetViceWorld {
 
       ped.rig.group.position.set(ped.x, groundHeightAt(ped.x, ped.z), ped.z);
       ped.rig.group.rotation.y = ped.yaw;
-      updateHumanoidPose(ped.rig, dt, ped.speed, ped.walkPhase, false, false, false, ped.health.hitFlashTimer);
+      updateHumanoidPose(
+        ped.rig,
+        dt,
+        ped.speed,
+        ped.walkPhase,
+        false,
+        false,
+        false,
+        ped.health.hitFlashTimer,
+        0,
+        0,
+        ped.talkTimer > 0,
+        ped.talkPhase,
+        ped.archetype.greetingAnim,
+      );
+    }
+
+    // Pedestrian-to-Pedestrian mass-weighted separation & spontaneous street chats!
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const a = this.pedestrians[i];
+      if (a.pooledCulled || a.health.isDead) continue;
+      for (let j = i + 1; j < this.pedestrians.length; j++) {
+        const b = this.pedestrians[j];
+        if (b.pooledCulled || b.health.isDead) continue;
+        const col = resolveActorActorCollision(
+          a.x,
+          a.z,
+          0.42,
+          b.x,
+          b.z,
+          0.42,
+          a.archetype.mass,
+          b.archetype.mass,
+        );
+        if (!col.collided) continue;
+        a.x = col.ax;
+        a.z = col.az;
+        b.x = col.bx;
+        b.z = col.bz;
+        a.rig.group.position.set(a.x, groundHeightAt(a.x, a.z), a.z);
+        b.rig.group.position.set(b.x, groundHeightAt(b.x, b.z), b.z);
+        if (a.state === 'wander' && b.state === 'wander' && a.bumpCooldown <= 0 && b.bumpCooldown <= 0) {
+          applyHumanoidStumble(a.rig, -col.normalX * 0.25, -col.normalZ * 0.25);
+          applyHumanoidStumble(b.rig, col.normalX * 0.25, col.normalZ * 0.25);
+          a.bumpCooldown = 4.0;
+          b.bumpCooldown = 4.0;
+          // Occasionally pause face-to-face to chat naturally
+          if (Math.random() < 0.28) {
+            a.state = 'idle';
+            b.state = 'idle';
+            a.idleTimer = 3.2;
+            b.idleTimer = 3.2;
+            a.talkTimer = 3.0;
+            b.talkTimer = 3.0;
+            a.yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+            b.yaw = Math.atan2(-(a.x - b.x), -(a.z - b.z));
+          }
+        }
+      }
     }
   }
 
@@ -2769,6 +3366,7 @@ export class SunsetViceWorld {
     this.gameOverReason = reason;
     this.setPhase('gameover');
     this.onGameOver({
+      playerName: this.playerName,
       playMode: this.playMode,
       score: this.score,
       bestScore: this.bestScore,
@@ -2998,7 +3596,7 @@ export class SunsetViceWorld {
     }
     const missionVehicle = this.vehicles.find((v) => v.isMissionVehicle) ?? null;
     const isDrivingMissionVehicle = Boolean(this.currentVehicle?.isMissionVehicle);
-    const missionHud =
+    const rawMissionHud =
       this.playMode === 'story'
         ? this.story.getHudState(
             this.playerX,
@@ -3008,6 +3606,12 @@ export class SunsetViceWorld {
             isDrivingMissionVehicle,
           )
         : null;
+    const missionHud = rawMissionHud
+      ? {
+          ...rawMissionHud,
+          dialogue: formatPlayerDialogue(rawMissionHud.dialogue, this.playerName),
+        }
+      : null;
 
     const blips: MinimapBlip[] = [];
     for (const v of this.vehicles) {
@@ -3048,8 +3652,12 @@ export class SunsetViceWorld {
       ? Math.round(Math.abs(this.currentVehicle.body.forwardSpeed) * 3.6)
       : 0;
 
+    const talkTarget = this.playerMode === 'on_foot' ? this.findNearestTalkablePed() : null;
+    const talkPrompt = talkTarget ? `Talk to ${talkTarget.archetype.name}` : null;
+
     this.onHudUpdate({
       phase: this.phase,
+      playerName: this.playerName,
       playerMode: this.playerMode,
       health: Math.round(this.playerHealth.hp),
       maxHealth: this.playerHealth.maxHp,
@@ -3064,24 +3672,30 @@ export class SunsetViceWorld {
       wantedEvading: this.wanted.stars > 0 && !this.wanted.inLineOfSight,
       wantedCooldownRatio: this.wanted.getCooldownRatio(),
       weaponId: spec.id,
-      weaponName: spec.name,
-      weaponRole: spec.role,
+      weaponName: this.weapons.holstered ? 'Free Hand' : spec.name,
+      weaponRole: this.weapons.holstered ? 'Unarmed · Press 1–3' : spec.role,
+      isHolstered: this.weapons.holstered,
       ammoInMag: slot.ammoInMag,
       ammoReserve: slot.ammoReserve,
       isReloading: this.weapons.isReloading,
       reloadProgress: this.weapons.getReloadProgress(),
-      isAiming: this.isAiming,
+      isAiming: this.isAiming && !this.weapons.holstered,
       hitMarkerTimer: this.hitMarkerTimer,
       crosshairSpread:
         (this.isAiming ? spec.adsSpread : spec.hipSpread) +
         this.weapons.bloomSpread +
         this.playerSpeed * 0.002,
       interactPrompt: nearCar ? `Enter ${nearCar.spec.name}` : null,
+      talkPrompt,
+      activeDialogue: this.activeDialogue,
       vehicleName: this.currentVehicle ? this.currentVehicle.spec.name : null,
       vehicleSpeedKmh: speedKmh,
       vehicleGear: this.currentVehicle ? getVehicleGearLabel(this.currentVehicle.body.forwardSpeed) : 'N',
       vehicleDrifting: this.currentVehicle ? this.currentVehicle.body.isDrifting : false,
       radioStation: this.sound.getRadioStationName(),
+      weatherLabel: this.currentWeather.weatherLabel,
+      timeLabel: this.currentWeather.timeLabel,
+      rainActive: this.currentWeather.rainIntensity > 0.15,
       muted: this.sound.muted,
       pointerLocked: this.pointerLocked,
       dispatchBanner: this.wanted.lastDispatchText,
@@ -3097,6 +3711,14 @@ export class SunsetViceWorld {
 
   public dispose(): void {
     this.disposed = true;
+    this.cancelSpeech();
+    if (this.onVoicesChangedBound && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', this.onVoicesChangedBound);
+      } catch {
+        // Ignore
+      }
+    }
     window.cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     this.unbindEvents();

@@ -160,6 +160,17 @@ test('WeaponSystem handles ADS spread, ammo consumption, reload, and HealthCompo
   assert.equal(npcHealth.hp, 0);
   assert.equal(npcHealth.isDead, true);
   assert.equal(npcHealth.ragdollTriggered, true);
+
+  // Free-hand holster mode blocks firing and reloading; selecting a weapon draws it again
+  weapons.reset();
+  assert.equal(weapons.holstered, false);
+  assert.equal(weapons.toggleHolster(), true);
+  assert.equal(weapons.holstered, true);
+  assert.equal(weapons.tryFire(false).fired, false);
+  assert.equal(weapons.startReload(), false);
+  assert.equal(weapons.selectWeapon('carbine'), true);
+  assert.equal(weapons.holstered, false);
+  assert.equal(weapons.activeWeapon, 'carbine');
 });
 
 test('CityLayout traffic lights cycle cleanly, buildings block LOS, and plaza props collide', () => {

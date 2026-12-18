@@ -14,6 +14,7 @@ export class SoundEngine {
   private sirenOsc: OscillatorNode | null = null;
   private sirenGain: GainNode | null = null;
   private screechGain: GainNode | null = null;
+  private rainGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
   public muted = false;
@@ -85,6 +86,24 @@ export class SoundEngine {
       screechFilter.connect(this.screechGain);
       this.screechGain.connect(this.masterGain);
       screechSrc.start();
+
+      // Continuous soft monsoon rain ambience loop
+      const rainSrc = this.ctx.createBufferSource();
+      rainSrc.buffer = this.noiseBuffer;
+      rainSrc.loop = true;
+      const rainFilter = this.ctx.createBiquadFilter();
+      rainFilter.type = 'lowpass';
+      rainFilter.frequency.value = 1800;
+      const rainHp = this.ctx.createBiquadFilter();
+      rainHp.type = 'highpass';
+      rainHp.frequency.value = 320;
+      this.rainGain = this.ctx.createGain();
+      this.rainGain.gain.value = 0;
+      rainSrc.connect(rainFilter);
+      rainFilter.connect(rainHp);
+      rainHp.connect(this.rainGain);
+      this.rainGain.connect(this.masterGain);
+      rainSrc.start();
     } catch {
       this.ctx = null;
     }
@@ -103,6 +122,7 @@ export class SoundEngine {
     this.engineGain?.gain.setTargetAtTime(0, t, 0.05);
     this.sirenGain?.gain.setTargetAtTime(0, t, 0.05);
     this.screechGain?.gain.setTargetAtTime(0, t, 0.05);
+    this.rainGain?.gain.setTargetAtTime(0, t, 0.08);
   }
 
   public cycleRadioStation(): string {
@@ -122,6 +142,7 @@ export class SoundEngine {
     isDrifting: boolean,
     wantedStars: number,
     isPlaying: boolean,
+    rainIntensity = 0,
   ): void {
     if (!this.ctx || !isPlaying) {
       this.silenceLoops();
@@ -141,6 +162,12 @@ export class SoundEngine {
     if (this.screechGain) {
       const screechLevel = isDriving && isDrifting ? 0.14 : 0;
       this.screechGain.gain.setTargetAtTime(screechLevel, t, 0.04);
+    }
+
+    // Dynamic Monsoon Rain ambience
+    if (this.rainGain) {
+      const targetRain = Math.max(0, Math.min(1, rainIntensity)) * 0.16;
+      this.rainGain.gain.setTargetAtTime(targetRain, t, 0.25);
     }
 
     // Police wail/yelp siren

@@ -98,7 +98,7 @@ export const STORY_MISSIONS: StoryMissionDef[] = [
         kind: 'enter_vehicle',
         objective: 'Enter the gold Datsun 240K GT [F]',
         dialogue:
-          'Meera: Welcome back to JP Ganga Path, Kabir. Hop in your ride—Vikram Rai’s crew is moving fast.',
+          'Meera: Welcome back to JP Ganga Path, {PLAYER}. Hop in your ride—Vikram Rai’s crew is moving fast.',
         targetPos: { x: -6.8, z: 29.4 },
         radius: 6,
       },
@@ -191,7 +191,7 @@ export const STORY_MISSIONS: StoryMissionDef[] = [
         kind: 'reach_point',
         objective: 'Approach Patna Chai Co.',
         dialogue:
-          'Meera: Careful, Kabir—Rai’s enforcers traced your signal to Patna Chai Co. Ready your weapon.',
+          'Meera: Careful, {PLAYER}—Rai’s enforcers traced your signal to Patna Chai Co. Ready your weapon.',
         targetPos: { x: 26, z: 6 },
         radius: 15,
       },
@@ -245,7 +245,7 @@ export const STORY_MISSIONS: StoryMissionDef[] = [
         kind: 'eliminate_targets',
         objective: 'Defeat Vikram Rai & Syndicate Crew',
         dialogue:
-          'Vikram Rai: You should’ve stayed off JP Ganga Path, Kabir! Boys, finish him!',
+          'Vikram Rai: You should’ve stayed off JP Ganga Path, {PLAYER}! Boys, finish him!',
         targetPos: { x: -5, z: -34 },
         spawnTargets: [
           { x: -5, z: -34, isBoss: true, label: 'Vikram Rai' },
@@ -444,7 +444,7 @@ export class StoryMissionManager {
         missionTypeLabel: 'COMPLETE',
         title: 'FREE ROAM · PATNA',
         objective: 'All 6 story missions completed',
-        dialogue: 'Meera: JP Ganga Path is yours, Kabir. Enjoy the riverfront!',
+        dialogue: 'Meera: JP Ganga Path is yours, {PLAYER}. Enjoy the riverfront!',
         distanceMeters: null,
         progressText: '6/6',
         timeRemainingSec: null,

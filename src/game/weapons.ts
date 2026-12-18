@@ -53,6 +53,13 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
 
 export const WEAPON_ORDER: WeaponId[] = ['sidearm', 'smg', 'carbine'];
 
+// Exact local -Z barrel tip positions matching sculpted 3D weapon geometry in models.ts
+export const MUZZLE_LOCAL_OFFSETS: Record<WeaponId, { y: number; z: number }> = {
+  sidearm: { y: 0.035, z: -0.275 },
+  smg: { y: 0.03, z: -0.49 },
+  carbine: { y: 0.035, z: -0.785 },
+};
+
 export interface WeaponSlotState {
   ammoInMag: number;
   ammoReserve: number;
@@ -60,6 +67,7 @@ export interface WeaponSlotState {
 
 export class WeaponSystem {
   public activeWeapon: WeaponId = 'sidearm';
+  public holstered = false;
   public slots: Record<WeaponId, WeaponSlotState>;
   public fireCooldown = 0;
   public isReloading = false;
@@ -81,12 +89,29 @@ export class WeaponSystem {
 
   public reset(): void {
     this.activeWeapon = 'sidearm';
+    this.holstered = false;
     this.slots = this.createInitialSlots();
     this.fireCooldown = 0;
     this.isReloading = false;
     this.reloadTimer = 0;
     this.muzzleFlashTimer = 0;
     this.bloomSpread = 0;
+  }
+
+  public setHolstered(value: boolean): boolean {
+    if (this.holstered === value) return false;
+    this.holstered = value;
+    if (value) {
+      this.isReloading = false;
+      this.reloadTimer = 0;
+    } else {
+      this.fireCooldown = Math.max(this.fireCooldown, 0.14);
+    }
+    return true;
+  }
+
+  public toggleHolster(): boolean {
+    return this.setHolstered(!this.holstered);
   }
 
   public getSpec(): WeaponSpec {
@@ -98,8 +123,10 @@ export class WeaponSystem {
   }
 
   public selectWeapon(id: WeaponId): boolean {
-    if (this.activeWeapon === id) return false;
+    const changed = this.activeWeapon !== id || this.holstered;
     this.activeWeapon = id;
+    this.holstered = false;
+    if (!changed) return false;
     this.isReloading = false;
     this.reloadTimer = 0;
     this.fireCooldown = 0.14;
@@ -107,6 +134,7 @@ export class WeaponSystem {
   }
 
   public startReload(): boolean {
+    if (this.holstered) return false;
     const spec = this.getSpec();
     const slot = this.getSlot();
     if (this.isReloading) return false;
@@ -117,7 +145,7 @@ export class WeaponSystem {
   }
 
   public tryFire(isAiming: boolean): { fired: boolean; dryFire: boolean; spread: number } {
-    if (this.isReloading || this.fireCooldown > 0) {
+    if (this.holstered || this.isReloading || this.fireCooldown > 0) {
       return { fired: false, dryFire: false, spread: 0 };
     }
     const spec = this.getSpec();

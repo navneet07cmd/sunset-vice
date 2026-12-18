@@ -10,7 +10,10 @@ interface GameHudProps {
   onToggleMute: () => void;
   onPause: () => void;
   onSelectWeapon: (id: WeaponId) => void;
+  onToggleHolster: () => void;
+  onCycleWeather: () => void;
   onInteract: () => void;
+  onTalk: () => void;
   onCycleRadio: () => void;
 }
 
@@ -21,7 +24,10 @@ export function GameHud({
   onToggleMute,
   onPause,
   onSelectWeapon,
+  onToggleHolster,
+  onCycleWeather,
   onInteract,
+  onTalk,
   onCycleRadio,
 }: GameHudProps) {
   // Trailing ghost health bar for clear damage impact feedback
@@ -188,69 +194,73 @@ export function GameHud({
         >
           {/* Center Dot */}
           <div
-            className="w-1 h-1 rounded-full"
+            className={hud.isHolstered ? 'w-1 h-1 rounded-full opacity-55' : 'w-1 h-1 rounded-full'}
             style={{
-              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+              backgroundColor: hud.isHolstered ? '#fff8ed' : hud.isAiming ? '#2ee5d5' : '#fff8ed',
               boxShadow: '0 0 3px #0c0814',
             }}
           />
-          {/* 4 Spread Ticks */}
-          <div
-            className="absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5"
-            style={{
-              bottom: reticleGap,
-              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
-              boxShadow: '0 0 2px #0c0814',
-            }}
-          />
-          <div
-            className="absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5"
-            style={{
-              top: reticleGap,
-              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
-              boxShadow: '0 0 2px #0c0814',
-            }}
-          />
-          <div
-            className="absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5"
-            style={{
-              right: reticleGap,
-              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
-              boxShadow: '0 0 2px #0c0814',
-            }}
-          />
-          <div
-            className="absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5"
-            style={{
-              left: reticleGap,
-              backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
-              boxShadow: '0 0 2px #0c0814',
-            }}
-          />
-
-          {/* Hit Marker X */}
-          {hud.hitMarkerTimer > 0 && (
-            <svg
-              viewBox="0 0 24 24"
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6"
-            >
-              <path
-                d="M5 5 L9.5 9.5 M19 5 L14.5 9.5 M5 19 L9.5 14.5 M19 19 L14.5 14.5"
-                stroke="#ff4d6d"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-            </svg>
-          )}
-
-          {/* Reload Bar directly beneath reticle */}
-          {hud.isReloading && (
-            <div className="absolute left-1/2 -translate-x-1/2 top-8 w-16 h-1.5 bg-[#191224] border border-[#ffd8a8]/60">
+          {!hud.isHolstered && (
+            <>
+              {/* 4 Spread Ticks */}
               <div
-                className="h-full bg-[#ffd28e]"
-                style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }}
+                className="absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5"
+                style={{
+                  bottom: reticleGap,
+                  backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+                  boxShadow: '0 0 2px #0c0814',
+                }}
               />
-            </div>
+              <div
+                className="absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5"
+                style={{
+                  top: reticleGap,
+                  backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+                  boxShadow: '0 0 2px #0c0814',
+                }}
+              />
+              <div
+                className="absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5"
+                style={{
+                  right: reticleGap,
+                  backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+                  boxShadow: '0 0 2px #0c0814',
+                }}
+              />
+              <div
+                className="absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5"
+                style={{
+                  left: reticleGap,
+                  backgroundColor: hud.isAiming ? '#2ee5d5' : '#fff8ed',
+                  boxShadow: '0 0 2px #0c0814',
+                }}
+              />
+
+              {/* Hit Marker X */}
+              {hud.hitMarkerTimer > 0 && (
+                <svg
+                  viewBox="0 0 24 24"
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6"
+                >
+                  <path
+                    d="M5 5 L9.5 9.5 M19 5 L14.5 9.5 M5 19 L9.5 14.5 M19 19 L14.5 14.5"
+                    stroke="#ff4d6d"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              )}
+
+              {/* Reload Bar directly beneath reticle */}
+              {hud.isReloading && (
+                <div className="absolute left-1/2 -translate-x-1/2 top-8 w-16 h-1.5 bg-[#191224] border border-[#ffd8a8]/60">
+                  <div
+                    className="h-full bg-[#ffd28e]"
+                    style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }}
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -275,7 +285,9 @@ export function GameHud({
           {/* Compact Utility Controls + Score Row */}
           <div className="flex items-center gap-1.5 sm:gap-2.5">
             <div className="text-right pr-0.5 sm:pr-1">
-              <div className="hud-kicker text-[#ffd28e]">SCORE</div>
+              <div className="hud-kicker text-[#ffd28e] truncate max-w-[140px]">
+                <span data-testid="hud-player-name">{hud.playerName}</span> · SCORE
+              </div>
               <div
                 data-testid="hud-score"
                 className="font-display text-2xl sm:text-3xl leading-none hud-num text-[#fff7ed]"
@@ -410,6 +422,50 @@ export function GameHud({
               </div>
             )}
           </div>
+          {/* Compact Time & Weather Readout (click or press G to cycle) */}
+          <button
+            type="button"
+            data-testid="weather-chip"
+            tabIndex={-1}
+            aria-label="Cycle time and weather (G)"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onCycleWeather();
+            }}
+            className="pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-bold tracking-wider cursor-pointer transition-colors"
+            style={{
+              backgroundColor: hud.rainActive
+                ? 'rgba(56, 189, 248, 0.16)'
+                : 'rgba(255, 210, 142, 0.08)',
+              border: hud.rainActive
+                ? '1px solid rgba(56, 189, 248, 0.45)'
+                : '1px solid rgba(255, 210, 142, 0.25)',
+              color: hud.rainActive ? '#bae6fd' : '#ffe6be',
+              borderRadius: 2,
+            }}
+          >
+            {hud.rainActive ? (
+              <svg viewBox="0 0 24 24" className="w-3 h-3 fill-none stroke-current" strokeWidth="2.2">
+                <path d="M20 15a4 4 0 00-1-7.8A5.5 5.5 0 008.2 6.5 4 4 0 005 14" />
+                <path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3" strokeLinecap="round" />
+              </svg>
+            ) : hud.weatherLabel.includes('Night') ? (
+              <svg viewBox="0 0 24 24" className="w-3 h-3 fill-current">
+                <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" className="w-3 h-3 fill-none stroke-current" strokeWidth="2.2">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" strokeLinecap="round" />
+              </svg>
+            )}
+            <span className="tabular-nums">{hud.timeLabel}</span>
+            <span className="opacity-50">·</span>
+            <span>{hud.weatherLabel}</span>
+            {!touchControlsEnabled && (
+              <span className="text-[#ffd28e] opacity-80 ml-0.5">[G]</span>
+            )}
+          </button>
         </div>
 
         {/* Weapon & Ammo Cluster (On Foot) */}
@@ -419,34 +475,75 @@ export function GameHud({
               className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-right"
               style={{
                 backgroundColor: 'rgba(22, 15, 32, 0.82)',
-                borderRight: '3px solid #ff5e84',
+                borderRight: hud.isHolstered
+                  ? '3px solid #2ee5d5'
+                  : '3px solid #ff5e84',
                 borderRadius: 3,
               }}
             >
-              <div className="hud-kicker text-[#ffd28e] hidden sm:block">
-                {hud.weaponName} · {hud.weaponRole}
-              </div>
-              <div className="hud-kicker text-[#ffd28e] sm:hidden">
-                {hud.weaponName}
-              </div>
-              <div className="flex items-baseline justify-end gap-1.5 mt-0.5">
-                <span
-                  data-testid="ammo-mag"
-                  className="font-display text-2xl sm:text-3xl leading-none hud-num text-[#fff7ed]"
-                >
-                  {hud.isReloading ? 'RLD' : hud.ammoInMag}
-                </span>
-                <span className="font-display text-base sm:text-lg text-[#c7b8d6] hud-num">
-                  / {hud.ammoReserve}
-                </span>
-              </div>
+              {hud.isHolstered ? (
+                <>
+                  <div className="hud-kicker text-[#2ee5d5]">FREE HAND</div>
+                  <div
+                    data-testid="ammo-mag"
+                    className="font-display text-lg sm:text-xl leading-tight text-[#fff7ed] tracking-wide mt-0.5"
+                  >
+                    HOLSTERED
+                  </div>
+                  <div className="text-[10px] font-bold text-[#cbbdd8] tracking-wide">
+                    {touchControlsEnabled ? 'Tap slot to draw' : '[1–3] Draw Weapon'}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="hud-kicker text-[#ffd28e] hidden sm:block">
+                    {hud.weaponName} · {hud.weaponRole}
+                  </div>
+                  <div className="hud-kicker text-[#ffd28e] sm:hidden">
+                    {hud.weaponName}
+                  </div>
+                  <div className="flex items-baseline justify-end gap-1.5 mt-0.5">
+                    <span
+                      data-testid="ammo-mag"
+                      className="font-display text-2xl sm:text-3xl leading-none hud-num text-[#fff7ed]"
+                    >
+                      {hud.isReloading ? 'RLD' : hud.ammoInMag}
+                    </span>
+                    <span className="font-display text-base sm:text-lg text-[#c7b8d6] hud-num">
+                      / {hud.ammoReserve}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* Compact Clickable 1-2-3 Weapon Slot Switcher */}
+            {/* Compact Clickable 0-Free + 1-2-3 Weapon Slot Switcher */}
             <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="holster-btn"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleHolster();
+                }}
+                className="pointer-events-auto px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider cursor-pointer"
+                style={{
+                  backgroundColor: hud.isHolstered
+                    ? '#2ee5d5'
+                    : 'rgba(22, 15, 32, 0.78)',
+                  color: hud.isHolstered ? '#120b1d' : '#d5c6e0',
+                  border: hud.isHolstered
+                    ? '1px solid #fff8f0'
+                    : '1px solid rgba(255, 208, 152, 0.25)',
+                  borderRadius: 2,
+                }}
+              >
+                {touchControlsEnabled ? 'Free' : '[0] Free'}
+              </button>
               {WEAPON_ORDER.map((id) => {
                 const spec = WEAPON_SPECS[id];
-                const selected = hud.weaponId === id;
+                const selected = !hud.isHolstered && hud.weaponId === id;
                 return (
                   <button
                     key={id}
@@ -582,6 +679,88 @@ export function GameHud({
           </span>
         </button>
       )}
+
+      {/* Nearby Character Talk Prompt [T] */}
+      {hud.talkPrompt && hud.playerMode === 'on_foot' && (
+        <button
+          type="button"
+          data-testid="talk-prompt"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onTalk();
+          }}
+          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 px-4 py-1.5 flex items-center gap-2 cursor-pointer"
+          style={{
+            bottom: hud.interactPrompt ? '5.25rem' : '2rem',
+            backgroundColor: 'rgba(22, 15, 32, 0.9)',
+            border: '1.5px solid #ffc83d',
+            borderRadius: 3,
+          }}
+        >
+          <span className="px-2 py-0.5 text-xs font-black bg-[#ffc83d] text-[#140d20] rounded-xs">
+            T
+          </span>
+          <span className="font-display text-lg tracking-wider text-[#fff6eb]">
+            {hud.talkPrompt}
+          </span>
+        </button>
+      )}
+
+      {/* Active NPC Dialogue / Bump Reaction Speech Card */}
+      {hud.activeDialogue && hud.playerMode === 'on_foot' && (() => {
+        const vol = Math.max(0, Math.min(1, hud.activeDialogue.volumeRatio ?? 1));
+        const dist = Math.round(hud.activeDialogue.distanceMeters ?? 0);
+        const cardOpacity = Math.max(0.38, 0.35 + vol * 0.65);
+        return (
+          <div
+            data-testid="dialogue-card"
+            className="fixed left-1/2 -translate-x-1/2 px-4 py-2.5 max-w-[90vw] w-[420px] transition-opacity duration-150"
+            style={{
+              bottom: hud.talkPrompt && hud.interactPrompt ? '8.5rem' : hud.talkPrompt || hud.interactPrompt ? '5.5rem' : '2.25rem',
+              opacity: cardOpacity,
+              backgroundColor: 'rgba(16, 12, 24, 0.94)',
+              borderLeft: `4px solid ${hud.activeDialogue.accentHex}`,
+              borderTop: '1px solid rgba(255, 224, 178, 0.28)',
+              borderRight: '1px solid rgba(255, 224, 178, 0.28)',
+              borderBottom: '1px solid rgba(255, 224, 178, 0.28)',
+              borderRadius: 3,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="font-display text-lg tracking-wider text-[#fff8ed] leading-none truncate">
+                  {hud.activeDialogue.speakerName}
+                </span>
+                <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#ffd28e] truncate">
+                  {hud.activeDialogue.speakerRole}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1" title="Voice distance volume">
+                  <span className="text-[10px] font-bold tabular-nums text-[#cbd5e1]">
+                    {dist}m
+                  </span>
+                  <div className="w-8 h-1.5 bg-white/15 overflow-hidden rounded-xs">
+                    <div
+                      className="h-full bg-[#2ee5d5] transition-all duration-100"
+                      style={{ width: `${Math.round(vol * 100)}%` }}
+                    />
+                  </div>
+                </div>
+                {hud.activeDialogue.canAdvance && (
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#2ee5d5]">
+                    [T] NEXT
+                  </span>
+                )}
+              </div>
+            </div>
+            <p className="text-sm font-medium leading-snug text-[#f4f1f8] mt-1">
+              “{hud.activeDialogue.text}”
+            </p>
+          </div>
+        );
+      })()}
 
       {hud.playerMode === 'driving' && (
         <div

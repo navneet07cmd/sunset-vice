@@ -1,13 +1,14 @@
 import type { GamePlayMode, RunSummary } from '../game/types';
 
 interface PauseModalProps {
+  playerName: string;
   playMode: GamePlayMode;
   onResume: () => void;
   onRestart: () => void;
   onTitle: () => void;
 }
 
-export function PauseModal({ playMode, onResume, onRestart, onTitle }: PauseModalProps) {
+export function PauseModal({ playerName, playMode, onResume, onRestart, onTitle }: PauseModalProps) {
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center p-4"
@@ -27,7 +28,7 @@ export function PauseModal({ playMode, onResume, onRestart, onTitle }: PauseModa
       >
         <h2 className="font-display text-5xl text-[#fff5ea] tracking-widest">PAUSED</h2>
         <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#2ee5d5] mt-1">
-          {playMode === 'freeplay' ? 'FREE PLAY · JP GANGA PATH' : 'STORY MODE · JP GANGA PATH'}
+          {playerName} · {playMode === 'freeplay' ? 'FREE PLAY' : 'STORY MODE'}
         </div>
         <div className="w-20 h-1 mx-auto mt-2 mb-6 bg-[#ff5e84]" />
 
@@ -119,7 +120,10 @@ export function GameOverModal({ summary, onRestart, onTitle }: GameOverModalProp
         <h2 className="font-display text-6xl text-[#ff4d6d] tracking-widest">
           {summary.reason === 'busted' ? 'BUSTED' : 'WASTED'}
         </h2>
-        <div className="w-24 h-1 mx-auto mt-1 mb-6 bg-[#ffd28e]" />
+        <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#e4e4e7] mt-1">
+          {summary.playerName}
+        </div>
+        <div className="w-24 h-1 mx-auto mt-2 mb-6 bg-[#ffd28e]" />
 
         <div className="grid grid-cols-3 gap-2.5 mb-6">
           <div className="p-3" style={{ backgroundColor: '#140e1f' }}>

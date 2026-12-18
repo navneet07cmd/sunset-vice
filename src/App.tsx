@@ -3,11 +3,18 @@ import { GameHud } from './components/GameHud';
 import { GameOverModal, PauseModal } from './components/GameModals';
 import { MobileControls } from './components/MobileControls';
 import { TitleScreen } from './components/TitleScreen';
+import {
+  DEFAULT_PLAYER_NAME,
+  formatPlayerDialogue,
+  loadSavedPlayerName,
+  savePlayerName,
+} from './game/playerProfile';
 import { SunsetViceWorld } from './game/engine/world';
 import type { HudSnapshot, RunSummary, WeaponId } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
+  playerName: DEFAULT_PLAYER_NAME,
   playerMode: 'on_foot',
   health: 100,
   maxHealth: 100,
@@ -29,14 +36,20 @@ const INITIAL_HUD: HudSnapshot = {
   isReloading: false,
   reloadProgress: 0,
   isAiming: false,
+  isHolstered: true,
   hitMarkerTimer: 0,
   crosshairSpread: 0.025,
   interactPrompt: null,
+  talkPrompt: null,
+  activeDialogue: null,
   vehicleName: null,
   vehicleSpeedKmh: 0,
   vehicleGear: 'N',
   vehicleDrifting: false,
   radioStation: 'SUNSET FM 104.5',
+  weatherLabel: 'Sunny Day',
+  timeLabel: '12:30 PM',
+  rainActive: false,
   muted: false,
   pointerLocked: false,
   dispatchBanner: null,
@@ -53,8 +66,10 @@ const INITIAL_HUD: HudSnapshot = {
     missionTypeLabel: 'PICKUP',
     title: 'MARINE DRIVE PICKUP',
     objective: 'Enter the gold Datsun 240K GT [F]',
-    dialogue:
-      'Meera: Welcome back to JP Ganga Path, Kabir. Hop in your ride—Vikram Rai’s crew is moving fast.',
+    dialogue: formatPlayerDialogue(
+      'Meera: Welcome back to JP Ganga Path, {PLAYER}. Hop in your ride—Vikram Rai’s crew is moving fast.',
+      DEFAULT_PLAYER_NAME,
+    ),
     distanceMeters: 4,
     progressText: 'STEP 1/2',
     timeRemainingSec: null,
@@ -77,6 +92,7 @@ export default function App() {
   const worldRef = useRef<SunsetViceWorld | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [savedPlayerName, setSavedPlayerName] = useState<string>(() => loadSavedPlayerName());
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
   const [touchControlsEnabled, setTouchControlsEnabled] = useState<boolean>(detectMobileViewport);
   const userOverrodeTouchRef = useRef(false);
@@ -124,14 +140,18 @@ export default function App() {
     };
   }, []);
 
-  const handleStartStory = useCallback(() => {
+  const handleStartStory = useCallback((playerName: string) => {
+    const saved = savePlayerName(playerName);
+    setSavedPlayerName(saved);
     setRunSummary(null);
-    worldRef.current?.startGame('story');
+    worldRef.current?.startGame('story', saved);
   }, []);
 
-  const handleStartFreePlay = useCallback(() => {
+  const handleStartFreePlay = useCallback((playerName: string) => {
+    const saved = savePlayerName(playerName);
+    setSavedPlayerName(saved);
     setRunSummary(null);
-    worldRef.current?.startGame('freeplay');
+    worldRef.current?.startGame('freeplay', saved);
   }, []);
 
   const handleRestart = useCallback(() => {
@@ -163,6 +183,14 @@ export default function App() {
 
   const handleSelectWeapon = useCallback((id: WeaponId) => {
     worldRef.current?.selectWeapon(id);
+  }, []);
+
+  const handleToggleHolster = useCallback(() => {
+    worldRef.current?.toggleHolster();
+  }, []);
+
+  const handleCycleWeather = useCallback(() => {
+    worldRef.current?.cycleWeather();
   }, []);
 
   // Mobile Touch Callbacks
@@ -198,6 +226,10 @@ export default function App() {
     worldRef.current?.triggerMobileRadio();
   }, []);
 
+  const handleTalk = useCallback(() => {
+    worldRef.current?.triggerTalk();
+  }, []);
+
   const handleMobileDriving = useCallback(
     (
       control: 'throttle' | 'brake' | 'steerLeft' | 'steerRight' | 'handbrake',
@@ -220,6 +252,7 @@ export default function App() {
       {hud.phase === 'title' && (
         <TitleScreen
           bestScore={hud.bestScore}
+          initialPlayerName={savedPlayerName}
           touchControlsEnabled={touchControlsEnabled}
           onStartStory={handleStartStory}
           onStartFreePlay={handleStartFreePlay}
@@ -249,13 +282,17 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onPause={handlePause}
           onSelectWeapon={handleSelectWeapon}
+          onToggleHolster={handleToggleHolster}
+          onCycleWeather={handleCycleWeather}
           onInteract={handleMobileInteract}
+          onTalk={handleTalk}
           onCycleRadio={handleMobileRadio}
         />
       )}
 
       {hud.phase === 'paused' && (
         <PauseModal
+          playerName={hud.playerName}
           playMode={hud.playMode}
           onResume={handleResume}
           onRestart={handleRestart}

@@ -1,3 +1,4 @@
+import type { DialogueHudState } from './characters';
 import type { MissionHudState } from './storyMissions';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
@@ -79,6 +80,7 @@ export interface WeaponSpec {
 
 export interface HudSnapshot {
   phase: GamePhase;
+  playerName: string;
   playerMode: PlayerMode;
   health: number;
   maxHealth: number;
@@ -95,6 +97,7 @@ export interface HudSnapshot {
   weaponId: WeaponId;
   weaponName: string;
   weaponRole: string;
+  isHolstered: boolean;
   ammoInMag: number;
   ammoReserve: number;
   isReloading: boolean;
@@ -103,11 +106,16 @@ export interface HudSnapshot {
   hitMarkerTimer: number;
   crosshairSpread: number;
   interactPrompt: string | null;
+  talkPrompt: string | null;
+  activeDialogue: DialogueHudState | null;
   vehicleName: string | null;
   vehicleSpeedKmh: number;
   vehicleGear: string;
   vehicleDrifting: boolean;
   radioStation: string;
+  weatherLabel: string;
+  timeLabel: string;
+  rainActive: boolean;
   muted: boolean;
   pointerLocked: boolean;
   dispatchBanner: string | null;
@@ -121,6 +129,7 @@ export interface HudSnapshot {
 }
 
 export interface RunSummary {
+  playerName: string;
   playMode: GamePlayMode;
   score: number;
   bestScore: number;

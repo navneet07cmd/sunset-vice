@@ -1,184 +1,371 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import splashAaravImg from '../assets/images/splash_aarav_ganga_1797621460945.jpg';
+import splashBridgeImg from '../assets/images/splash_bridge_twilight_1797621462577.jpg';
+import splashDatsunImg from '../assets/images/splash_datsun_drift_1797621461937.jpg';
+import {
+  PLAYER_NAME_MAX_LENGTH,
+  sanitizePlayerName,
+  validatePlayerNameInput,
+} from '../game/playerProfile';
+
 interface TitleScreenProps {
   bestScore: number;
+  initialPlayerName: string;
   touchControlsEnabled: boolean;
-  onStartStory: () => void;
-  onStartFreePlay: () => void;
+  onStartStory: (playerName: string) => void;
+  onStartFreePlay: (playerName: string) => void;
 }
+
+interface SplashSlide {
+  id: string;
+  src: string;
+  alt: string;
+  objectPosition: string;
+  caption: string;
+}
+
+const SPLASH_SLIDES: SplashSlide[] = [
+  {
+    id: 'aarav',
+    src: splashAaravImg,
+    alt: 'Aarav in a beige trench coat and eyeglasses standing before the gold Datsun 240K GT on JP Ganga Path at sunset',
+    objectPosition: '50% 28%',
+    caption: 'JP Ganga Path',
+  },
+  {
+    id: 'datsun',
+    src: splashDatsunImg,
+    alt: 'Champagne-gold Datsun 240K GT drifting around the palm-lined riverfront boulevard at golden sunset',
+    objectPosition: '50% 55%',
+    caption: '240K GT Drift',
+  },
+  {
+    id: 'bridges',
+    src: splashBridgeImg,
+    alt: 'Twin white arched and cable-stayed bridges across the Ganga River backed by snow-capped peaks at twilight',
+    objectPosition: '50% 50%',
+    caption: 'Twin River Bridges',
+  },
+];
+
+const SLIDE_INTERVAL_MS = 9000;
 
 export function TitleScreen({
   bestScore,
-  touchControlsEnabled,
+  initialPlayerName,
   onStartStory,
   onStartFreePlay,
 }: TitleScreenProps) {
+  const [nameInput, setNameInput] = useState(initialPlayerName);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [failedSlides, setFailedSlides] = useState<Record<string, boolean>>({});
+  const [tilt, setTilt] = useState({ x: 0, y: 0 });
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!mq) return;
+    setReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % SPLASH_SLIDES.length);
+    }, SLIDE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [reducedMotion]);
+
+  const handleLaunch = useCallback(
+    (mode: 'story' | 'freeplay') => {
+      const validationError = validatePlayerNameInput(nameInput);
+      if (validationError) {
+        setNameError(validationError);
+        nameInputRef.current?.focus();
+        return;
+      }
+      setNameError(null);
+      const cleanName = sanitizePlayerName(nameInput);
+      if (mode === 'story') {
+        onStartStory(cleanName);
+      } else {
+        onStartFreePlay(cleanName);
+      }
+    },
+    [nameInput, onStartFreePlay, onStartStory],
+  );
+
+  // Global keyboard shortcuts when NOT typing in the Player Name field
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.code === 'Enter') {
+        e.preventDefault();
+        handleLaunch('story');
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        handleLaunch('freeplay');
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        setActiveSlide((prev) => (prev + 1) % SPLASH_SLIDES.length);
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        setActiveSlide((prev) => (prev - 1 + SPLASH_SLIDES.length) % SPLASH_SLIDES.length);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleLaunch]);
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (reducedMotion) return;
+    const nx = (e.clientX / Math.max(window.innerWidth, 1) - 0.5) * 2;
+    const ny = (e.clientY / Math.max(window.innerHeight, 1) - 0.5) * 2;
+    setTilt({ x: nx, y: ny });
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    handleLaunch('story');
+  };
+
+  const handleMarkFailed = (id: string) => {
+    setFailedSlides((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+  };
+
+  const frameTransform = reducedMotion
+    ? 'none'
+    : `perspective(1450px) rotateY(${(-3.8 + tilt.x * 2.1).toFixed(2)}deg) rotateX(${(1.1 - tilt.y * 1.3).toFixed(2)}deg) rotateZ(-0.9deg)`;
+
+  const currentSlide = SPLASH_SLIDES[activeSlide];
+
   return (
     <div
-      className="fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-12 pointer-events-none"
-      style={{
-        background:
-          'linear-gradient(90deg, rgba(22,14,32,0.72) 0%, rgba(22,14,32,0.34) 40%, rgba(22,14,32,0.0) 70%)',
-      }}
+      data-testid="splash-screen"
+      onMouseMove={handleMouseMove}
+      onMouseLeave={() => setTilt({ x: 0, y: 0 })}
+      className="fixed inset-0 z-20 flex flex-col justify-between h-screen w-screen overflow-hidden bg-black text-[#f4f4f5] select-none"
     >
-      {/* Top-Left Bespoke Inline SVG Art Deco Title Lockup over negative space */}
-      <div className="mt-2 sm:mt-10 max-w-lg pointer-events-auto">
-        <svg
-          viewBox="0 0 420 190"
-          className="w-full max-w-[270px] sm:max-w-[390px] h-auto overflow-visible"
-          role="img"
-          aria-label="Sunset Vice"
-        >
-          {/* Art Deco Sunset Disc & Horizon Stripes */}
-          <g transform="translate(52, 46)">
-            <circle cx="0" cy="0" r="36" fill="#ff9f59" />
-            <rect x="-38" y="8" width="76" height="4" fill="#1e152c" />
-            <rect x="-38" y="16" width="76" height="5" fill="#1e152c" />
-            <rect x="-38" y="25" width="76" height="6" fill="#1e152c" />
-            {/* Stylized Palm Silhouette */}
-            <path
-              d="M2,34 Q-2,12 -6,-6 L-2,-7 Q4,12 8,34 Z"
-              fill="#1e152c"
-            />
-            <path
-              d="M-5,-6 Q-22,-14 -30,-3 Q-18,-7 -5,-3 Z M-5,-6 Q-18,-25 -2,-26 Q-10,-16 -3,-6 Z M-4,-6 Q12,-24 26,-12 Q12,-14 -2,-4 Z M-3,-5 Q16,-8 26,6 Q12,0 -2,-3 Z"
-              fill="#1e152c"
-            />
-          </g>
+      {/* Top Cinema Letterbox Edge */}
+      <div className="h-[clamp(14px,3.2vh,38px)] shrink-0 bg-black" aria-hidden="true" />
 
-          {/* Geometric Art Deco Framing Line */}
-          <line x1="100" y1="22" x2="395" y2="22" stroke="#ffd28e" strokeWidth="2.5" />
-          <line x1="100" y1="28" x2="290" y2="28" stroke="#ff5e84" strokeWidth="1.5" />
-
-          {/* SUNSET Wordmark */}
-          <text
-            x="100"
-            y="84"
-            fill="#fff6ec"
-            stroke="#1a1126"
-            strokeWidth="6"
-            paintOrder="stroke fill"
-            style={{
-              fontFamily: '"Bebas Neue", Impact, sans-serif',
-              fontSize: '74px',
-              letterSpacing: '0.07em',
-            }}
-          >
-            SUNSET
-          </text>
-
-          {/* VICE Wordmark */}
-          <text
-            x="102"
-            y="156"
-            fill="#ff5e84"
-            stroke="#1a1126"
-            strokeWidth="7"
-            paintOrder="stroke fill"
-            style={{
-              fontFamily: '"Bebas Neue", Impact, sans-serif',
-              fontSize: '84px',
-              letterSpacing: '0.12em',
-            }}
-          >
-            VICE
-          </text>
-
-          {/* Crisp underline accent */}
-          <rect x="102" y="166" width="166" height="5" fill="#2ee5d5" />
-        </svg>
-
-        {/* Location & Developer Credit */}
+      {/* Center Stage: Angled Perspective Artwork Frame inside Pure Black Viewport */}
+      <div className="relative flex-1 min-h-0 flex items-center justify-center px-[clamp(12px,3.8vw,64px)]">
         <div
-          className="mt-2 ml-1 flex flex-col gap-0.5"
-          style={{ textShadow: '0 2px 6px rgba(10, 8, 16, 0.95)' }}
+          className="relative w-full h-full max-w-[1360px] max-h-[760px] overflow-hidden bg-[#18121f] shadow-[0_32px_90px_rgba(0,0,0,0.95)]"
+          style={{
+            transform: frameTransform,
+            transition: 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)',
+            boxShadow:
+              '0 0 0 1px rgba(255, 255, 255, 0.08), 0 36px 90px rgba(0, 0, 0, 0.96)',
+          }}
         >
-          <div className="text-xs sm:text-sm font-extrabold uppercase tracking-[0.22em] text-[#7dd3fc]">
-            JP GANGA PATH · PATNA
-          </div>
-          <div className="text-xs sm:text-sm font-extrabold uppercase tracking-[0.26em] text-[#ffe2bc]">
-            DEVELOPED BY NAVNEET
+          {/* Rotating Painted Key Art Layers */}
+          {SPLASH_SLIDES.map((slide, idx) => {
+            const isActive = idx === activeSlide;
+            const failed = Boolean(failedSlides[slide.id]);
+            return (
+              <div
+                key={slide.id}
+                aria-hidden={!isActive}
+                className="absolute inset-0 transition-opacity duration-700 ease-out"
+                style={{
+                  opacity: isActive ? 1 : 0,
+                  pointerEvents: 'none',
+                }}
+              >
+                {!failed ? (
+                  <img
+                    key={`${slide.id}-${isActive ? 'on' : 'off'}`}
+                    src={slide.src}
+                    alt={slide.alt}
+                    referrerPolicy="no-referrer"
+                    onError={() => handleMarkFailed(slide.id)}
+                    className={`w-full h-full object-cover ${isActive ? 'splash-kenburns' : ''}`}
+                    style={{ objectPosition: slide.objectPosition }}
+                  />
+                ) : (
+                  <div
+                    className="w-full h-full flex items-center justify-center text-sm text-[#e4e4e7]"
+                    style={{
+                      background:
+                        'linear-gradient(160deg, #3c2246 0%, #9f4f5c 45%, #e3a268 100%)',
+                    }}
+                  >
+                    {slide.caption}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Subtle Cinema Edge Vignette — keeps black frame transition sharp and dramatic */}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(ellipse at 52% 45%, rgba(0,0,0,0) 56%, rgba(0,0,0,0.48) 100%), linear-gradient(180deg, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0) 16%, rgba(0,0,0,0) 76%, rgba(0,0,0,0.68) 100%)',
+            }}
+          />
+
+          {/* Quiet Top-Right Best Score (only shown if player has a saved high score) */}
+          {bestScore > 0 && (
+            <div className="absolute top-4 right-5 pointer-events-none text-xs font-semibold tracking-wider text-white/90 tabular-nums drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+              BEST · ${bestScore.toLocaleString()}
+            </div>
+          )}
+
+          {/* Subtle Top-Left Scene Switcher Label */}
+          <div className="absolute top-4 left-5 flex items-center gap-2 text-[11px] font-semibold tracking-wider uppercase text-white/85 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+            <span>{currentSlide.caption}</span>
+            <span aria-hidden="true" className="text-white/50">·</span>
+            <span className="tabular-nums text-white/70">
+              {activeSlide + 1} / {SPLASH_SLIDES.length}
+            </span>
           </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-stretch gap-3">
-          <button
-            type="button"
-            data-start="true"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onStartStory();
-            }}
-            className="flex flex-col items-start px-6 py-2.5 cursor-pointer transition-transform duration-150 active:scale-95 hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-[#2ee5d5]"
-            style={{
-              backgroundColor: '#d9384e',
-              color: '#fff8f2',
-              border: '2px solid #ffe0b5',
-              boxShadow: '4px 4px 0px #14101d',
-              borderRadius: 3,
-            }}
-          >
-            <span className="font-display text-2xl sm:text-3xl leading-none tracking-widest">
-              STORY MODE
+        {/* Iconic Stacked Emblem Logo overlapping bottom-left edge of the artwork frame */}
+        <div
+          className="absolute left-[clamp(18px,4.8vw,78px)] bottom-[clamp(4px,2.2vh,22px)] z-10 pointer-events-none select-none"
+          aria-label="Sunset Vice"
+        >
+          <div className="relative flex flex-col items-start leading-[0.9]">
+            <span
+              className="font-display splash-logo-stroke text-white tracking-[0.02em]"
+              style={{ fontSize: 'clamp(2.85rem, 6.2vw, 5.2rem)' }}
+            >
+              SUNSET
             </span>
-            <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#ffe6c7] mt-1">
-              6 Patna Missions
-            </span>
-          </button>
+            <div className="flex items-end mt-0.5">
+              <span
+                className="font-display splash-logo-stroke text-white tracking-[0.03em]"
+                style={{ fontSize: 'clamp(3.15rem, 6.8vw, 5.7rem)' }}
+              >
+                VICE
+              </span>
+              {/* Sharp Crest Badge (original JP Patna emblem) */}
+              <div
+                className="ml-2 mb-1 sm:mb-2 px-2.5 py-0.5 sm:px-3 sm:py-1 -skew-x-6 border-[3px] border-black shadow-[0_6px_18px_rgba(0,0,0,0.9)]"
+                style={{
+                  background:
+                    'linear-gradient(155deg, #2d7a47 0%, #1d5732 55%, #123820 100%)',
+                }}
+              >
+                <span className="font-display splash-sub-stroke text-[#f4f1ea] text-lg sm:text-2xl tracking-[0.08em] leading-none block">
+                  PATNA
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
 
+      {/* Inline Validation Alert pinned cleanly above bottom command bar when empty */}
+      {nameError && (
+        <div className="w-full px-4 sm:px-8 pt-2 pb-0 bg-black flex justify-start shrink-0">
+          <p
+            role="alert"
+            data-testid="player-name-error"
+            className="text-xs font-medium text-[#f87171]"
+          >
+            {nameError}
+          </p>
+        </div>
+      )}
+
+      {/* Single Ultra-Clean Pure-Black Bottom Command Strip (Reference Layout) */}
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        aria-label="Start Sunset Vice"
+        className="relative z-20 shrink-0 w-full bg-black border-t border-white/10 px-4 sm:px-8 py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-x-6 gap-y-2.5"
+      >
+        {/* Left: Compact Inline Player Name Input */}
+        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+          <label
+            htmlFor="player-name-input"
+            className="text-xs font-semibold tracking-wider uppercase text-[#a1a1aa] whitespace-nowrap shrink-0"
+          >
+            Player
+          </label>
+          <input
+            ref={nameInputRef}
+            id="player-name-input"
+            data-testid="player-name-input"
+            type="text"
+            value={nameInput}
+            maxLength={PLAYER_NAME_MAX_LENGTH}
+            autoComplete="given-name"
+            placeholder="Enter name"
+            onChange={(e) => {
+              setNameInput(e.target.value);
+              if (nameError) setNameError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.code === 'Space' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+                e.stopPropagation();
+              }
+            }}
+            className="w-[155px] sm:w-[190px] h-9 rounded-sm border border-white/20 bg-[#121215] px-3 text-sm font-medium text-white placeholder:text-[#71717a] focus:border-[#e5c07b] focus:outline-none focus:ring-1 focus:ring-[#e5c07b]"
+          />
+        </div>
+
+        {/* Center: Iconic Key-Cap Mode Prompts (Matching Reference Screenshot) */}
+        <div className="flex items-center gap-3 sm:gap-5 shrink-0">
           <button
             type="button"
             data-freeplay="true"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onStartFreePlay();
-            }}
-            className="flex flex-col items-start px-6 py-2.5 cursor-pointer transition-transform duration-150 active:scale-95 hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-[#2ee5d5]"
-            style={{
-              backgroundColor: 'rgba(20, 27, 45, 0.92)',
-              color: '#fff8f2',
-              border: '2px solid #2ee5d5',
-              boxShadow: '4px 4px 0px #14101d',
-              borderRadius: 3,
-            }}
+            onClick={() => handleLaunch('freeplay')}
+            className="group flex items-center gap-2 h-9 px-2 text-sm font-semibold text-[#e4e4e7] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5c07b]"
           >
-            <span className="font-display text-2xl sm:text-3xl leading-none tracking-widest text-[#2ee5d5]">
-              FREE PLAY
-            </span>
-            <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#cbd5e1] mt-1">
-              Open Sandbox · No Missions
-            </span>
+            <span>Sandbox Mode</span>
+            <kbd className="inline-flex items-center justify-center rounded-sm border border-white/45 bg-white text-black px-2 py-0.5 text-[11px] font-bold tracking-wide leading-none group-hover:bg-[#f4f4f5]">
+              SPACE
+            </kbd>
           </button>
 
-          {bestScore > 0 && (
-            <div
-              className="px-4 py-2 flex flex-col justify-center"
-              style={{
-                backgroundColor: 'rgba(18, 15, 24, 0.84)',
-                borderLeft: '3px solid #ffd28e',
-              }}
-            >
-              <div className="hud-kicker text-[#ffd28e]">BEST SCORE</div>
-              <div className="font-display text-2xl hud-num leading-none text-white">
-                {bestScore.toLocaleString()}
-              </div>
-            </div>
-          )}
+          <button
+            type="submit"
+            data-start="true"
+            className="group flex items-center gap-2 h-9 px-2 text-sm font-semibold text-[#f5d08a] hover:text-[#ffe3a8] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5c07b]"
+          >
+            <span>Story Mode</span>
+            <kbd className="inline-flex items-center justify-center rounded-sm border border-[#e5c07b] bg-[#e5c07b] text-black px-2.5 py-0.5 text-[11px] font-bold tracking-wide leading-none group-hover:bg-[#f2d497]">
+              ENTER
+            </kbd>
+          </button>
         </div>
-      </div>
 
-      {/* Single Flat Borderless Control-Hint Line in Bottom Safe Margin */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-sm font-semibold tracking-wide text-[#f8f4ee]"
-        style={{ textShadow: '0 2px 5px rgba(10, 8, 16, 0.95)' }}
-      >
-        <span>
-          {touchControlsEnabled
-            ? 'Joystick Move / Sprint · Drag Screen Look · Tap Fire, Aim, Jump & Enter Car · Pedals Drive & Drift'
-            : 'WASD Move / Drive · Mouse Look · RMB Aim · LMB Shoot · F Enter / Exit Car · Space Jump / Drift · 1-3 Weapons · R Reload · Esc Pause'}
-        </span>
-        <span className="uppercase tracking-[0.2em] text-xs font-extrabold text-[#ffd8a8]">
-          Developed by Navneet
-        </span>
-      </div>
+        {/* Right: Minimal Slide Selector + Quiet Credit */}
+        <div className="hidden lg:flex items-center gap-4 shrink-0">
+          <div className="flex items-center gap-1.5" role="group" aria-label="Switch splash scene">
+            {SPLASH_SLIDES.map((slide, idx) => (
+              <button
+                key={slide.id}
+                type="button"
+                aria-label={`View ${slide.caption}`}
+                aria-current={idx === activeSlide ? 'true' : undefined}
+                onClick={() => setActiveSlide(idx)}
+                className={`h-1.5 rounded-none transition-all cursor-pointer ${
+                  idx === activeSlide ? 'w-7 bg-[#e5c07b]' : 'w-3 bg-white/30 hover:bg-white/55'
+                }`}
+              />
+            ))}
+          </div>
+          <span className="text-xs text-[#8f8f99] whitespace-nowrap">
+            Developed by Navneet
+          </span>
+        </div>
+      </form>
     </div>
   );
 }

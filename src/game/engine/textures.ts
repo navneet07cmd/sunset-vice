@@ -379,7 +379,13 @@ export function createBuildingFacadeTexture(
   // Real-world architectural scale: 1 tile (~3 bays x 4 floors) spans ~10.5m wide x 13.5m tall
   cloned.repeat.set(Math.max(1, Math.round(widthMeters / 10.5)), Math.max(1, Math.round(heightMeters / 13.5)));
   cloned.colorSpace = THREE.SRGBColorSpace;
-  if (base.image) {
+  const img = base.image as HTMLImageElement | HTMLCanvasElement | undefined;
+  const isReady =
+    img !== undefined &&
+    (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement
+      ? img.complete && img.naturalWidth > 0
+      : true);
+  if (isReady) {
     cloned.needsUpdate = true;
   } else {
     const queue = pendingFacadeClones.get(base);
