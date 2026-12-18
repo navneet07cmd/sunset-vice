@@ -342,7 +342,7 @@ export class SunsetViceWorld {
     this.scene = new THREE.Scene();
     const horizonHex = 0xc3d5e6;
     this.scene.background = new THREE.Color(horizonHex);
-    this.scene.fog = new THREE.FogExp2(horizonHex, 0.0026);
+    this.scene.fog = new THREE.FogExp2(horizonHex, 0.00135);
 
     // Calibrated real-world atmospheric sky dome (crisp azure zenith, coastal haze, subtle cirrus clouds, sun halo)
     const sunVec = this.addRealisticAtmosphericSky();
@@ -351,7 +351,7 @@ export class SunsetViceWorld {
     this.scene.environment = this.bakeOutdoorSkyEnvironment(sunVec);
 
     // 3. Camera
-    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.15, 520);
+    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.15, 1100);
 
     // 4. Natural Real-World Coastal Daylight Lighting Rig
     const hemiLight = new THREE.HemisphereLight(0xaad4f5, 0x6b645c, 1.0);
@@ -474,7 +474,7 @@ export class SunsetViceWorld {
     const theta = THREE.MathUtils.degToRad(138);
     const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta).normalize();
 
-    const skyGeo = new THREE.SphereGeometry(330, 32, 20);
+    const skyGeo = new THREE.SphereGeometry(850, 32, 20);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -643,7 +643,7 @@ export class SunsetViceWorld {
     this.missionEnemies = [];
 
     // 1. Two Hero Parked Vehicles with Realistic Metallic Automotive Clearcoat Finishes
-    this.spawnVehicle('sports', 0xb31928, -6.8, 29.4, -Math.PI / 2, false, false); // Metallic Rosso Corsa Vice Turismo GT
+    this.spawnVehicle('sports', 0xc89b3c, -6.8, 29.4, -Math.PI / 2, false, false); // Metallic Gold Datsun 240K GT
     this.spawnVehicle('muscle', 0x254b6e, 16.5, 13.5, Math.PI, false, false); // Metallic Deep Cobalt Sabre Turbo
 
     // 2. 10 Closed-Loop Spline AI Traffic Vehicles across JP Ganga Path & Patna corridors
@@ -735,7 +735,7 @@ export class SunsetViceWorld {
     const spec = VEHICLE_SPECS[variant];
     const body = createVehicleBody(x, z, yaw);
     const rig = createVehicleRig(variant, color, this.textures.contactShadowMap, !this.isSoftwareGl);
-    rig.group.position.set(x, 0, z);
+    rig.group.position.set(x, groundHeightAt(x, z), z);
     rig.group.rotation.y = yaw;
     this.scene.add(rig.group);
 
@@ -1890,7 +1890,7 @@ export class SunsetViceWorld {
   }
 
   private syncVehicleMesh(v: VehicleEntity, dt: number): void {
-    v.rig.group.position.set(v.body.x, 0, v.body.z);
+    v.rig.group.position.set(v.body.x, groundHeightAt(v.body.x, v.body.z), v.body.z);
     v.rig.group.rotation.y = v.body.yaw;
 
     // Subtle body roll into drift/turns

@@ -5,12 +5,25 @@ import {
 } from './cityAiSystems';
 import type { BuildingDef, TrafficLightPhase, Vec2 } from './types';
 
-export const WORLD_HALF_SIZE = 104;
-export const OCEAN_START_Z = 92;
+export const WORLD_HALF_SIZE = 240;
+export const CITY_CORE_HALF_SIZE = 104;
+export const OCEAN_START_Z = 92; // North riverbank shoreline (JP Ganga Path promenade)
 export const BOARDWALK_START_Z = 82;
+export const RIVER_END_Z = 166; // South riverbank shoreline across the Ganga River
+export const SOUTH_BANK_ROAD_Z = 192;
+export const BRIDGE_X_COORDS = [-24, 72] as const;
+export const BRIDGE_HALF_WIDTH = 8.4;
 
-// 4x4 road grid centerlines
+// Exact playable outer map boundary coordinates (shared by physics clamp, 3D NO ENTRY walls & minimap)
+export const MAP_BOUND_MIN_X = -196;
+export const MAP_BOUND_MAX_X = 196;
+export const MAP_BOUND_MIN_Z = -176;
+export const MAP_BOUND_MAX_Z = 216;
+
+// 4x4 core downtown road grid centerlines
 export const ROAD_COORDS = [-72, -24, 24, 72] as const;
+// Expanded outer ring scenic highway centerlines (North foothills, East/West valley loops)
+export const OUTER_ROAD_COORDS = [-144, 144] as const;
 export const ROAD_HALF_WIDTH = 7.0;
 export const LANE_OFFSET = 3.2;
 export const SIDEWALK_OUTER_OFFSET = 10.5;
@@ -312,18 +325,52 @@ export const SIDEWALK_LOOPS: Vec2[][] = (() => {
   return loops;
 })();
 
+export function isOnBridge(x: number, z: number, margin = 0): boolean {
+  if (z < OCEAN_START_Z - 2 || z > RIVER_END_Z + 2) return false;
+  for (const bx of BRIDGE_X_COORDS) {
+    if (Math.abs(x - bx) <= BRIDGE_HALF_WIDTH - margin) return true;
+  }
+  return false;
+}
+
 export function isOnRoad(x: number, z: number): boolean {
-  for (const c of ROAD_COORDS) {
-    if (Math.abs(x - c) <= ROAD_HALF_WIDTH) return true;
-    if (Math.abs(z - c) <= ROAD_HALF_WIDTH) return true;
+  // Core 4x4 grid + extended north/east/west arterial connectors out to outer ring
+  if (z <= BOARDWALK_START_Z) {
+    for (const c of ROAD_COORDS) {
+      if (Math.abs(x - c) <= ROAD_HALF_WIDTH && z >= -144 - ROAD_HALF_WIDTH) return true;
+      if (Math.abs(z - c) <= ROAD_HALF_WIDTH && Math.abs(x) <= 144 + ROAD_HALF_WIDTH) return true;
+    }
+    // Outer Mountain/Valley Ring Highways
+    if (Math.abs(z - -144) <= ROAD_HALF_WIDTH && Math.abs(x) <= 144 + ROAD_HALF_WIDTH) return true;
+    if (Math.abs(x - -144) <= ROAD_HALF_WIDTH && z >= -144 - ROAD_HALF_WIDTH && z <= 72 + ROAD_HALF_WIDTH) return true;
+    if (Math.abs(x - 144) <= ROAD_HALF_WIDTH && z >= -144 - ROAD_HALF_WIDTH && z <= 72 + ROAD_HALF_WIDTH) return true;
+  }
+  // Ganga River bridges
+  if (isOnBridge(x, z, 0)) return true;
+  // South riverbank scenic highway connecting both bridges
+  if (z >= RIVER_END_Z) {
+    if (Math.abs(z - SOUTH_BANK_ROAD_Z) <= ROAD_HALF_WIDTH && Math.abs(x) <= 165) return true;
+    for (const bx of BRIDGE_X_COORDS) {
+      if (Math.abs(x - bx) <= ROAD_HALF_WIDTH && z <= SOUTH_BANK_ROAD_Z + ROAD_HALF_WIDTH) return true;
+    }
   }
   return false;
 }
 
 export function groundHeightAt(x: number, z: number): number {
-  if (z >= OCEAN_START_Z) return -0.35;
-  if (z >= BOARDWALK_START_Z) return 0.16;
-  return isOnRoad(x, z) ? 0.0 : SIDEWALK_Y;
+  if (isOnBridge(x, z, 0)) {
+    // Gentle graceful arch profile peaking mid-river for a scenic crossing
+    const t = Math.max(0, Math.min(1, (z - OCEAN_START_Z) / (RIVER_END_Z - OCEAN_START_Z)));
+    return 0.16 + Math.sin(t * Math.PI) * 2.2;
+  }
+  if (z >= OCEAN_START_Z && z <= RIVER_END_Z) return -0.55;
+  if (z >= BOARDWALK_START_Z && z < OCEAN_START_Z) return 0.16;
+  if (z > RIVER_END_Z) return isOnRoad(x, z) ? 0.18 : 0.28;
+  // Inside core downtown keep original raised sidewalks; outside downtown green valley meadows sit slightly below road
+  if (Math.abs(x) <= CITY_CORE_HALF_SIZE && z >= -CITY_CORE_HALF_SIZE) {
+    return isOnRoad(x, z) ? 0.0 : SIDEWALK_Y;
+  }
+  return isOnRoad(x, z) ? 0.0 : 0.08;
 }
 
 export function isPointInsideAnyBuilding(x: number, z: number, padding = 0): boolean {
@@ -415,11 +462,11 @@ export function resolveCircleBuildings(
 
   // Two-pass solver eliminates corner snagging between adjacent buildings & props
   for (let pass = 0; pass < 2; pass++) {
-    // World natural boundaries (ocean shoreline south, outer boulevard perimeter N/E/W)
-    const minX = -WORLD_HALF_SIZE + radius;
-    const maxX = WORLD_HALF_SIZE - radius;
-    const minZ = -WORLD_HALF_SIZE + radius;
-    const maxZ = OCEAN_START_Z - 1.5 - radius;
+    // Expanded valley boundaries (mountain foothills N/E/W, south river hills S)
+    const minX = MAP_BOUND_MIN_X + radius;
+    const maxX = MAP_BOUND_MAX_X - radius;
+    const minZ = MAP_BOUND_MIN_Z + radius;
+    const maxZ = MAP_BOUND_MAX_Z - radius;
 
     if (rx < minX) {
       rx = minX;
@@ -438,6 +485,45 @@ export function resolveCircleBuildings(
       rz = maxZ;
       hit = true;
       normalZ = -1;
+    }
+
+    // Ganga River channel collision with drivable bridge decks at x=-24 and x=72
+    const riverMinZ = OCEAN_START_Z - 1.2;
+    const riverMaxZ = RIVER_END_Z + 1.2;
+    if (rz > riverMinZ - radius && rz < riverMaxZ + radius) {
+      let onBridgeX: number | null = null;
+      for (const bx of BRIDGE_X_COORDS) {
+        if (Math.abs(rx - bx) <= BRIDGE_HALF_WIDTH - 0.6) {
+          onBridgeX = bx;
+          break;
+        }
+      }
+      if (onBridgeX !== null) {
+        // Keep actor/vehicle cleanly inside steel bridge side guardrails
+        const deckMinX = onBridgeX - BRIDGE_HALF_WIDTH + 1.0 + radius;
+        const deckMaxX = onBridgeX + BRIDGE_HALF_WIDTH - 1.0 - radius;
+        if (rx < deckMinX) {
+          rx = deckMinX;
+          hit = true;
+          normalX = 1;
+        } else if (rx > deckMaxX) {
+          rx = deckMaxX;
+          hit = true;
+          normalX = -1;
+        }
+      } else {
+        // Push back onto nearest riverbank (north Patna Ghat promenade or south riverbank)
+        const distNorth = Math.abs(rz - (riverMinZ - radius));
+        const distSouth = Math.abs(rz - (riverMaxZ + radius));
+        if (distNorth <= distSouth) {
+          rz = riverMinZ - radius;
+          normalZ = -1;
+        } else {
+          rz = riverMaxZ + radius;
+          normalZ = 1;
+        }
+        hit = true;
+      }
     }
 
     const resolveAabb = (cx: number, cz: number, w: number, d: number) => {

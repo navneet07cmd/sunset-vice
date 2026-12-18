@@ -1,5 +1,18 @@
 import { useEffect, useRef } from 'react';
-import { CITY_BUILDINGS, OCEAN_START_Z, ROAD_COORDS } from '../game/cityLayout';
+import {
+  BRIDGE_HALF_WIDTH,
+  BRIDGE_X_COORDS,
+  CITY_BUILDINGS,
+  MAP_BOUND_MAX_X,
+  MAP_BOUND_MAX_Z,
+  MAP_BOUND_MIN_X,
+  MAP_BOUND_MIN_Z,
+  OCEAN_START_Z,
+  OUTER_ROAD_COORDS,
+  RIVER_END_Z,
+  ROAD_COORDS,
+  SOUTH_BANK_ROAD_Z,
+} from '../game/cityLayout';
 import type { MinimapBlip } from '../game/types';
 
 interface MinimapProps {
@@ -11,7 +24,7 @@ interface MinimapProps {
   size?: number;
 }
 
-const VIEW_RADIUS = 72; // meters visible from center to edge
+const VIEW_RADIUS = 110; // meters visible from center to edge
 
 export function Minimap({
   playerX,
@@ -34,30 +47,66 @@ export function Minimap({
 
     ctx.clearRect(0, 0, size, size);
 
-    // Background coastal concrete tint
-    ctx.fillStyle = '#241e31';
+    // Background valley meadow tint
+    ctx.fillStyle = '#203028';
     ctx.fillRect(0, 0, size, size);
 
     const toMapX = (wx: number) => half + (wx - playerX) * scale;
     const toMapY = (wz: number) => half + (wz - playerZ) * scale;
 
-    // Ocean band along south
-    const oceanY = toMapY(OCEAN_START_Z);
-    if (oceanY < size) {
+    // Distant mountain foothills ring around perimeter
+    ctx.fillStyle = '#333b48';
+    const northMtnY = toMapY(-180);
+    if (northMtnY > 0) ctx.fillRect(0, 0, size, Math.min(size, northMtnY));
+    const southHillY = toMapY(220);
+    if (southHillY < size) ctx.fillRect(0, Math.max(0, southHillY), size, size - Math.max(0, southHillY));
+    const westMtnX = toMapX(-198);
+    if (westMtnX > 0) ctx.fillRect(0, 0, Math.min(size, westMtnX), size);
+    const eastMtnX = toMapX(198);
+    if (eastMtnX < size) ctx.fillRect(Math.max(0, eastMtnX), 0, size - Math.max(0, eastMtnX), size);
+
+    // Core downtown concrete district
+    ctx.fillStyle = '#241e31';
+    ctx.fillRect(toMapX(-100), toMapY(-100), 200 * scale, (OCEAN_START_Z + 100) * scale);
+
+    // Ganga River channel spanning east-west
+    const riverTopY = toMapY(OCEAN_START_Z);
+    const riverBotY = toMapY(RIVER_END_Z);
+    if (riverBotY > 0 && riverTopY < size) {
       ctx.fillStyle = '#186a82';
-      ctx.fillRect(0, Math.max(0, oceanY), size, size - Math.max(0, oceanY));
+      ctx.fillRect(0, Math.max(0, riverTopY), size, Math.min(size, riverBotY) - Math.max(0, riverTopY));
     }
 
-    // Road grid avenues & streets
+    // Core & extended road grid avenues
     ctx.fillStyle = '#474356';
     const roadW = 14 * scale;
     for (const rx of ROAD_COORDS) {
       const mx = toMapX(rx) - roadW / 2;
-      ctx.fillRect(mx, 0, roadW, Math.min(size, oceanY));
+      ctx.fillRect(mx, Math.max(0, toMapY(-144) - roadW / 2), roadW, Math.min(size, riverTopY) - Math.max(0, toMapY(-144) - roadW / 2));
     }
     for (const rz of ROAD_COORDS) {
       const my = toMapY(rz) - roadW / 2;
-      ctx.fillRect(0, my, size, roadW);
+      ctx.fillRect(Math.max(0, toMapX(-144) - roadW / 2), my, Math.min(size, toMapX(144) + roadW / 2) - Math.max(0, toMapX(-144) - roadW / 2), roadW);
+    }
+
+    // Outer mountain/valley ring highways
+    const outerLeft = toMapX(OUTER_ROAD_COORDS[0]);
+    const outerRight = toMapX(OUTER_ROAD_COORDS[1]);
+    const outerTop = toMapY(OUTER_ROAD_COORDS[0]);
+    const outerSpanX = outerRight - outerLeft + roadW;
+    ctx.fillRect(outerLeft - roadW / 2, outerTop - roadW / 2, outerSpanX, roadW);
+    ctx.fillRect(outerLeft - roadW / 2, outerTop - roadW / 2, roadW, toMapY(72) - outerTop + roadW);
+    ctx.fillRect(outerRight - roadW / 2, outerTop - roadW / 2, roadW, toMapY(72) - outerTop + roadW);
+
+    // Two Ganga River Bridges & South Riverbank Scenic Road
+    ctx.fillStyle = '#6c7280';
+    for (const bx of BRIDGE_X_COORDS) {
+      ctx.fillRect(toMapX(bx - BRIDGE_HALF_WIDTH), riverTopY, BRIDGE_HALF_WIDTH * 2 * scale, riverBotY - riverTopY);
+    }
+    ctx.fillStyle = '#474356';
+    ctx.fillRect(toMapX(-165), toMapY(SOUTH_BANK_ROAD_Z) - roadW / 2, 330 * scale, roadW);
+    for (const bx of BRIDGE_X_COORDS) {
+      ctx.fillRect(toMapX(bx) - roadW / 2, riverBotY, roadW, toMapY(SOUTH_BANK_ROAD_Z) - riverBotY + roadW / 2);
     }
 
     // Building footprints
@@ -72,6 +121,25 @@ export function Minimap({
       ctx.fillRect(bx, by, bw, bh);
       ctx.strokeRect(bx, by, bw, bh);
     }
+
+    // Dashed red map boundary line ("NO ENTRY" perimeter)
+    const bMinX = toMapX(MAP_BOUND_MIN_X);
+    const bMaxX = toMapX(MAP_BOUND_MAX_X);
+    const bMinY = toMapY(MAP_BOUND_MIN_Z);
+    const bMaxY = toMapY(MAP_BOUND_MAX_Z);
+    ctx.save();
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(bMinX, bMinY, bMaxX - bMinX, bMaxY - bMinY);
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#fecaca';
+    ctx.font = 'bold 8px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (bMinY > 6 && bMinY < size - 6) ctx.fillText('NO ENTRY', half, bMinY - 6);
+    if (bMaxY > 6 && bMaxY < size - 6) ctx.fillText('NO ENTRY', half, bMaxY + 6);
+    ctx.restore();
 
     // Live Vehicle, Police & Story Mission Blips
     for (const blip of blips) {

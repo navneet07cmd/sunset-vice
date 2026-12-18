@@ -96,7 +96,7 @@ export const STORY_MISSIONS: StoryMissionDef[] = [
     steps: [
       {
         kind: 'enter_vehicle',
-        objective: 'Enter the red Vice Turismo GT [F]',
+        objective: 'Enter the gold Datsun 240K GT [F]',
         dialogue:
           'Meera: Welcome back to JP Ganga Path, Kabir. Hop in your ride—Vikram Rai’s crew is moving fast.',
         targetPos: { x: -6.8, z: 29.4 },

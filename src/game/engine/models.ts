@@ -153,9 +153,477 @@ const carBodyGeometries: Record<'sports' | 'muscle' | 'sedan' | 'police', THREE.
   police: createSculptedCarBodyGeometry('police', 1.92),
 };
 
+// Shared procedural Datsun 240K GT (C110 Kenmeri Skyline) assets matching the user's reference image
+function createDatsunPlateTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#14171c';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = '#d4d8df';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, 244, 116);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 24px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('240K GT', 128, 40);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 58px sans-serif';
+    ctx.fillText('93-10', 128, 98);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const datsunPlateTex = typeof document !== 'undefined' ? createDatsunPlateTexture() : null;
+const datsunPlateMat = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  map: datsunPlateTex || null,
+  roughness: 0.35,
+  metalness: 0.25,
+});
+
+function createDatsunBodyGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  // +X = front nose (maps to -Z forward after rotateY(+PI/2)), -X = rear tail (+Z)
+  // Keep nose/tail at ±2.16 so bevelSize (0.04) ends cleanly at ±2.20 behind the front/rear fascias
+  shape.moveTo(2.08, 0.26); // front chin valence
+  shape.lineTo(2.16, 0.52); // lower nose edge
+  shape.lineTo(2.12, 0.72); // upper nose brow
+  shape.lineTo(0.64, 0.85); // long slightly sloped hood
+  shape.lineTo(0.06, 1.29); // raked C110 windshield / A-pillar
+  shape.lineTo(-0.78, 1.30); // classic coupe roofline
+  shape.lineTo(-1.66, 0.90); // sweeping fastback C-pillar slope
+  shape.lineTo(-2.12, 0.83); // short squared rear trunk deck
+  shape.lineTo(-2.16, 0.44); // vertical rear tail panel
+  shape.lineTo(-2.02, 0.26); // rear lower valance
+  shape.closePath();
+
+  const extrudeWidth = 1.62;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: extrudeWidth,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.04,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  geo.translate(0, 0, -extrudeWidth * 0.5);
+  geo.rotateY(Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Tapered side-glass silhouette matching the C110 Kenmeri upswept rear quarter window kink
+function createDatsunSideGlassGeometry(): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  // +X = front (-Z after rotateY(+PI/2)), -X = rear (+Z)
+  s.moveTo(0.56, 0.88);
+  s.lineTo(0.08, 1.23);
+  s.lineTo(-0.84, 1.23);
+  s.lineTo(-1.12, 1.00); // iconic upswept Kenmeri quarter-window corner
+  s.lineTo(-0.92, 0.87);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 1.795,
+    bevelEnabled: false,
+  });
+  geo.translate(0, 0, -1.795 * 0.5);
+  geo.rotateY(Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const datsunBodyGeo = createDatsunBodyGeometry();
+const datsunSideGlassGeo = createDatsunSideGlassGeometry();
+
+// Shared detailed component geometries
+const datsunFlareGeo = new THREE.TorusGeometry(0.428, 0.052, 10, 24, Math.PI * 1.04);
+datsunFlareGeo.rotateY(Math.PI / 2);
+datsunFlareGeo.rotateX(-0.06);
+const datsunWellGeo = new THREE.CylinderGeometry(0.375, 0.375, 0.025, 20);
+datsunWellGeo.rotateZ(Math.PI / 2);
+const datsunHeadlightOuterGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.08, 18);
+datsunHeadlightOuterGeo.rotateX(Math.PI / 2);
+const datsunHeadlightLensGeo = new THREE.CylinderGeometry(0.084, 0.084, 0.098, 18);
+datsunHeadlightLensGeo.rotateX(Math.PI / 2);
+const datsunTaillightOuterGeo = new THREE.CylinderGeometry(0.098, 0.098, 0.08, 16);
+datsunTaillightOuterGeo.rotateX(Math.PI / 2);
+const datsunTaillightLensGeo = new THREE.CylinderGeometry(0.078, 0.078, 0.096, 16);
+datsunTaillightLensGeo.rotateX(Math.PI / 2);
+const datsunWheelTireGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.27, 24);
+datsunWheelTireGeo.rotateZ(Math.PI / 2);
+const datsunDishLipGeo = new THREE.TorusGeometry(0.228, 0.024, 10, 24);
+datsunDishLipGeo.rotateY(Math.PI / 2);
+const datsunRimBarrelGeo = new THREE.CylinderGeometry(0.222, 0.222, 0.276, 20);
+datsunRimBarrelGeo.rotateZ(Math.PI / 2);
+const datsunSpokeGeo = new THREE.BoxGeometry(0.292, 0.052, 0.41);
+const datsunHubCapGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.308, 12);
+datsunHubCapGeo.rotateZ(Math.PI / 2);
+const datsunMirrorPodGeo = new THREE.SphereGeometry(0.072, 12, 10);
+datsunMirrorPodGeo.scale(1.15, 0.85, 1.35);
+const datsunMirrorStalkGeo = new THREE.CylinderGeometry(0.014, 0.02, 0.21, 8);
+const datsunFuelCapGeo = new THREE.CylinderGeometry(0.085, 0.09, 0.04, 18);
+datsunFuelCapGeo.rotateZ(Math.PI / 2);
+const datsunExhaustGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.26, 12);
+datsunExhaustGeo.rotateX(Math.PI / 2);
+
+const datsunFlareMat = new THREE.MeshStandardMaterial({
+  color: 0x20232a,
+  roughness: 0.42,
+  metalness: 0.55,
+});
+const datsunGrilleMat = new THREE.MeshStandardMaterial({
+  color: 0x111318,
+  roughness: 0.72,
+  metalness: 0.35,
+});
+const datsunGunmetalMat = new THREE.MeshStandardMaterial({
+  color: 0x22262e,
+  roughness: 0.42,
+  metalness: 0.72,
+});
+const datsunSpokeMat = new THREE.MeshStandardMaterial({
+  color: 0x8e99aa,
+  roughness: 0.24,
+  metalness: 0.88,
+});
+const datsunMirrorMat = new THREE.MeshStandardMaterial({
+  color: 0x2c3038,
+  roughness: 0.3,
+  metalness: 0.72,
+});
+const datsunLouverMat = new THREE.MeshStandardMaterial({
+  color: 0x1b1e24,
+  roughness: 0.52,
+  metalness: 0.35,
+});
+const datsunGlassMat = new THREE.MeshPhysicalMaterial({
+  color: 0x101c28,
+  metalness: 0.88,
+  roughness: 0.06,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.04,
+});
+const datsunAmberMat = new THREE.MeshStandardMaterial({
+  color: 0xf59e0b,
+  emissive: 0xd97706,
+  emissiveIntensity: 0.55,
+  roughness: 0.22,
+});
+const datsunHeadlightMat = new THREE.MeshStandardMaterial({
+  color: 0xfff8e6,
+  emissive: 0xffe8b0,
+  emissiveIntensity: 2.2,
+  roughness: 0.12,
+});
+const datsunChromeMat = new THREE.MeshStandardMaterial({
+  color: 0xf0f4f8,
+  metalness: 0.96,
+  roughness: 0.1,
+});
+const datsunTireMat = new THREE.MeshStandardMaterial({
+  color: 0x181b20,
+  roughness: 0.9,
+  metalness: 0.05,
+});
+const datsunGtBadgeMat = new THREE.MeshStandardMaterial({
+  color: 0x2563eb,
+  emissive: 0x1d4ed8,
+  emissiveIntensity: 0.4,
+  roughness: 0.3,
+});
+
+function populateDatsun240KGT(
+  parent: THREE.Group,
+  bodyMat: THREE.Material,
+  brakeLightMat: THREE.Material,
+  castShadows: boolean,
+): THREE.Mesh {
+  // 1. Main Sculpted Fastback Body Shell
+  const chassis = new THREE.Mesh(datsunBodyGeo, bodyMat);
+  chassis.castShadow = castShadows;
+  chassis.receiveShadow = true;
+  parent.add(chassis);
+
+  // Subtle metallic lower sill trim along doors (proud of ±0.89 body to prevent Z-fighting)
+  const rockerGeo = new THREE.BoxGeometry(1.808, 0.075, 1.98);
+  const rockers = new THREE.Mesh(rockerGeo, datsunGrilleMat);
+  rockers.position.set(0, 0.265, 0);
+  parent.add(rockers);
+
+  // Sculpted Hood Center & Side Crease Ridges + Cowl Vent Grille (proud of +0.04 hood bevel)
+  const hoodSlopeAngle = -Math.atan2(0.13, 1.48);
+  const centerRidge = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.024, 1.32), bodyMat);
+  centerRidge.position.set(0, 0.832, -1.40);
+  centerRidge.rotation.x = hoodSlopeAngle;
+  const ridgeL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 1.32), bodyMat);
+  ridgeL.position.set(-0.62, 0.83, -1.40);
+  ridgeL.rotation.x = hoodSlopeAngle;
+  const ridgeR = ridgeL.clone();
+  ridgeR.position.x = 0.62;
+  const cowlVent = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.02, 0.11), datsunGrilleMat);
+  cowlVent.position.set(0, 0.888, -0.74);
+  cowlVent.rotation.x = hoodSlopeAngle;
+  parent.add(centerRidge, ridgeL, ridgeR, cowlVent);
+
+  // 2. Raked Windshield + Chrome Surround Frame + Wipers (exact A-pillar angle: atan2(0.44, 0.58) = 0.649 rad)
+  const wsGroup = new THREE.Group();
+  wsGroup.position.set(0, 1.092, -0.378);
+  wsGroup.rotation.x = -0.649;
+  const wsGlass = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.024, 0.70), datsunGlassMat);
+  const wsTop = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.032, 0.036), datsunChromeMat);
+  wsTop.position.set(0, 0.008, 0.35);
+  const wsBot = wsTop.clone();
+  wsBot.position.z = -0.35;
+  const wsSideL = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.032, 0.73), datsunChromeMat);
+  wsSideL.position.set(-0.77, 0.008, 0);
+  const wsSideR = wsSideL.clone();
+  wsSideR.position.x = 0.77;
+  // Windshield wipers resting near cowl (-Z front edge)
+  const wiperGeo = new THREE.BoxGeometry(0.46, 0.016, 0.02);
+  const wiperL = new THREE.Mesh(wiperGeo, datsunGrilleMat);
+  wiperL.position.set(-0.28, 0.018, -0.27);
+  wiperL.rotation.y = 0.1;
+  const wiperR = new THREE.Mesh(wiperGeo, datsunGrilleMat);
+  wiperR.position.set(0.28, 0.018, -0.27);
+  wiperR.rotation.y = 0.1;
+  wsGroup.add(wsGlass, wsTop, wsBot, wsSideL, wsSideR, wiperL, wiperR);
+  parent.add(wsGroup);
+
+  // 3. Signature C110 Side Glass with Upswept Quarter Window + Chrome Molding + B-Pillar
+  const sideGlass = new THREE.Mesh(datsunSideGlassGeo, datsunGlassMat);
+  parent.add(sideGlass);
+
+  [-0.902, 0.902].forEach((sideX) => {
+    const sign = sideX < 0 ? -1 : 1;
+    // Lower window chrome beltline
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.028, 1.54), datsunChromeMat);
+    belt.position.set(sideX, 0.885, 0.19);
+    // Upper chrome window header
+    const header = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.026, 0.98), datsunChromeMat);
+    header.position.set(sideX, 1.24, 0.37);
+    // Angled rear quarter-window chrome edge (Kenmeri kink)
+    const qEdge = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.028, 0.38), datsunChromeMat);
+    qEdge.position.set(sideX, 1.115, 0.98);
+    qEdge.rotation.x = 0.72;
+    const qBot = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, 0.26), datsunChromeMat);
+    qBot.position.set(sideX, 0.945, 1.02);
+    qBot.rotation.x = -0.58;
+    // Slim dark B-pillar divider
+    const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.36, 0.05), datsunGrilleMat);
+    bPillar.position.set(sideX, 1.06, 0.36);
+
+    // Chrome door handle
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.036, 0.17), datsunChromeMat);
+    handle.position.set(sideX + sign * 0.015, 0.79, 0.18);
+    const handleRecess = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.052, 0.19), datsunGrilleMat);
+    handleRecess.position.set(sideX + sign * 0.004, 0.79, 0.18);
+
+    // Amber front fender side marker repeater
+    const sideMarker = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.032, 0.078), datsunAmberMat);
+    sideMarker.position.set(sideX + sign * 0.012, 0.62, -1.78);
+
+    parent.add(belt, header, qEdge, qBot, bPillar, handle, handleRecess, sideMarker);
+  });
+
+  // 4. Matte Black Rear Fastback Window Louvers (6 slatted steps)
+  const louverBacking = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.035, 0.94), datsunGlassMat);
+  louverBacking.position.set(0, 1.125, 1.24);
+  louverBacking.rotation.x = 0.43;
+  parent.add(louverBacking);
+
+  for (let i = 0; i < 6; i++) {
+    const t = i / 5;
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(1.38 - t * 0.08, 0.032, 0.12), datsunLouverMat);
+    slat.position.set(0, 1.275 - t * 0.31, 0.92 + t * 0.67);
+    slat.rotation.x = 0.12;
+    parent.add(slat);
+  }
+  // Louver side rail spines
+  [-0.64, 0.64].forEach((lx) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.055, 0.94), datsunLouverMat);
+    rail.position.set(lx, 1.14, 1.24);
+    rail.rotation.x = 0.43;
+    parent.add(rail);
+  });
+
+  // 5. Iconic Round Chrome Racing Fuel Filler Cap (left C-pillar)
+  const fuelCapRing = new THREE.Mesh(datsunFuelCapGeo, datsunGrilleMat);
+  fuelCapRing.position.set(-0.905, 0.99, 1.24);
+  const fuelCapInner = new THREE.Mesh(datsunFuelCapGeo, datsunChromeMat);
+  fuelCapInner.scale.set(0.75, 0.72, 0.72);
+  fuelCapInner.position.set(-0.916, 0.99, 1.24);
+  parent.add(fuelCapRing, fuelCapInner);
+
+  // 6. Front Fascia: Recessed Black Grille, Chrome Surround, Quad Round Headlights, Bumper, Plate (proud of z=-2.20)
+  const grilleRecess = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.28, 0.10), datsunGrilleMat);
+  grilleRecess.position.set(0, 0.56, -2.215);
+  // Chrome grille bezel frame
+  const gTop = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.034, 0.08), datsunChromeMat);
+  gTop.position.set(0, 0.70, -2.24);
+  const gBot = gTop.clone();
+  gBot.position.y = 0.42;
+  const gSideL = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.31, 0.08), datsunChromeMat);
+  gSideL.position.set(-0.84, 0.56, -2.24);
+  const gSideR = gSideL.clone();
+  gSideR.position.x = 0.84;
+  // Subtle chrome DATSUN badge bar + tiny GT badge
+  const badgeBar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.03), datsunChromeMat);
+  badgeBar.position.set(-0.04, 0.56, -2.27);
+  const gtBadge = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.045, 0.032), datsunGtBadgeMat);
+  gtBadge.position.set(0.28, 0.56, -2.272);
+  parent.add(grilleRecess, gTop, gBot, gSideL, gSideR, badgeBar, gtBadge);
+
+  // Quad round headlights (2 per side inside chrome bezels)
+  [-0.71, -0.49, 0.49, 0.71].forEach((hx) => {
+    const bezel = new THREE.Mesh(datsunHeadlightOuterGeo, datsunChromeMat);
+    bezel.position.set(hx, 0.56, -2.25);
+    const lens = new THREE.Mesh(datsunHeadlightLensGeo, datsunHeadlightMat);
+    lens.position.set(hx, 0.56, -2.255);
+    parent.add(bezel, lens);
+  });
+
+  // Classic Chrome Front Bumper + Dark Lower Air Dam Chin + JDM License Plate (93-10)
+  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.11, 0.16), datsunChromeMat);
+  frontBumper.position.set(0, 0.37, -2.30);
+  const frontChin = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.13, 0.18), datsunGrilleMat);
+  frontChin.position.set(0, 0.25, -2.18);
+  const frontPlate = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.18, 0.03), datsunPlateMat);
+  frontPlate.position.set(0, 0.33, -2.40);
+  // Bumper amber turn signal lamps
+  [-0.64, 0.64].forEach((tx) => {
+    const sig = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.048, 0.04), datsunAmberMat);
+    sig.position.set(tx, 0.29, -2.285);
+    parent.add(sig);
+  });
+  parent.add(frontBumper, frontChin, frontPlate);
+
+  // 7. Iconic Fender-Mounted Bullet Side Mirrors (seated solidly on both front fenders)
+  [-0.73, 0.73].forEach((mx) => {
+    const sign = mx < 0 ? -1 : 1;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.055, 0.095), datsunGrilleMat);
+    base.position.set(mx, 0.812, -1.52);
+    const stalk = new THREE.Mesh(datsunMirrorStalkGeo, datsunGrilleMat);
+    stalk.position.set(mx + sign * 0.022, 0.905, -1.52);
+    stalk.rotation.z = -sign * 0.22;
+    const pod = new THREE.Mesh(datsunMirrorPodGeo, datsunMirrorMat);
+    pod.position.set(mx + sign * 0.048, 0.995, -1.52);
+    parent.add(base, stalk, pod);
+  });
+
+  // 8. Rear Fascia: Recessed Black Tail Panel, Quad Round Skyline Taillights, Chrome Bumper, Exhausts
+  const rearPanel = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.28, 0.10), datsunGrilleMat);
+  rearPanel.position.set(0, 0.62, 2.215);
+  const rTop = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.032, 0.08), datsunChromeMat);
+  rTop.position.set(0, 0.76, 2.24);
+  const rBot = rTop.clone();
+  rBot.position.y = 0.48;
+  parent.add(rearPanel, rTop, rBot);
+
+  // Quad round Skyline taillights (linked to brakeLightMat so all 4 flare brightly on braking)
+  [-0.64, -0.4, 0.4, 0.64].forEach((tx) => {
+    const bezel = new THREE.Mesh(datsunTaillightOuterGeo, datsunChromeMat);
+    bezel.position.set(tx, 0.62, 2.25);
+    const lens = new THREE.Mesh(datsunTaillightLensGeo, brakeLightMat);
+    lens.position.set(tx, 0.62, 2.255);
+    parent.add(bezel, lens);
+  });
+
+  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.11, 0.16), datsunChromeMat);
+  rearBumper.position.set(0, 0.38, 2.30);
+  const rearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.18, 0.03), datsunPlateMat);
+  rearPlate.position.set(0, 0.61, 2.285);
+  const exL = new THREE.Mesh(datsunExhaustGeo, datsunChromeMat);
+  exL.position.set(-0.46, 0.25, 2.27);
+  const exR = exL.clone();
+  exR.position.x = 0.46;
+  parent.add(rearBumper, rearPlate, exL, exR);
+
+  // 9. Black Bolted Over-Fender Arch Flares & Thin Recessed Arch Backing Discs
+  const archCoords: [number, number][] = [
+    [-0.92, -1.36],
+    [0.92, -1.36],
+    [-0.92, 1.35],
+    [0.92, 1.35],
+  ];
+  for (const [ax, az] of archCoords) {
+    const sign = ax < 0 ? -1 : 1;
+    const well = new THREE.Mesh(datsunWellGeo, datsunGrilleMat);
+    well.position.set(sign * 0.896, 0.365, az);
+    const flare = new THREE.Mesh(datsunFlareGeo, datsunFlareMat);
+    flare.position.set(ax, 0.37, az);
+    parent.add(well, flare);
+  }
+
+  return chassis;
+}
+
+function buildDatsunWheel(castShadows: boolean): THREE.Group {
+  const spinGroup = new THREE.Group();
+  const tire = new THREE.Mesh(datsunWheelTireGeo, datsunTireMat);
+  tire.castShadow = castShadows;
+  const barrel = new THREE.Mesh(datsunRimBarrelGeo, datsunGunmetalMat);
+  const spoke1 = new THREE.Mesh(datsunSpokeGeo, datsunSpokeMat);
+  const spoke2 = new THREE.Mesh(datsunSpokeGeo, datsunSpokeMat);
+  spoke2.rotation.x = Math.PI / 3;
+  const spoke3 = new THREE.Mesh(datsunSpokeGeo, datsunSpokeMat);
+  spoke3.rotation.x = (Math.PI * 2) / 3;
+  const hub = new THREE.Mesh(datsunHubCapGeo, datsunChromeMat);
+  const lipOuterL = new THREE.Mesh(datsunDishLipGeo, datsunChromeMat);
+  lipOuterL.position.x = -0.145;
+  const lipOuterR = new THREE.Mesh(datsunDishLipGeo, datsunChromeMat);
+  lipOuterR.position.x = 0.145;
+  spinGroup.add(tire, barrel, spoke1, spoke2, spoke3, hub, lipOuterL, lipOuterR);
+  return spinGroup;
+}
+
 /**
- * Realistic sculpted multi-part vehicle using beveled ExtrudeGeometry, automotive MeshPhysicalMaterial
- * clearcoat paint, glossy dark tinted cabin glass, 5-spoke alloy rims, mirrors, headlights, and contact shadow.
+ * Procedural 3D Classic Datsun 240K GT (C110 Kenmeri Skyline) Coupe for Three.js
+ * Returns a THREE.Group with car.userData.wheels = [FL, FR, RL, RR]
+ */
+export function createSportsCar(colorHex = 0xc89b3c): THREE.Group {
+  const car = new THREE.Group();
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: colorHex,
+    metalness: 0.78,
+    roughness: 0.24,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+  });
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: 0xe6192e,
+    emissive: 0xcc1122,
+    emissiveIntensity: 1.5,
+    roughness: 0.16,
+  });
+
+  populateDatsun240KGT(car, bodyMat, taillightMat, true);
+
+  const wheelPositions: [number, number, number][] = [
+    [-0.9, 0.36, -1.36],
+    [0.9, 0.36, -1.36],
+    [-0.9, 0.36, 1.35],
+    [0.9, 0.36, 1.35],
+  ];
+  const wheels = wheelPositions.map(([x, y, z]) => {
+    const w = buildDatsunWheel(true);
+    w.position.set(x, y, z);
+    car.add(w);
+    return w;
+  });
+
+  car.userData.wheels = wheels;
+  return car;
+}
+
+/**
+ * Realistic sculpted multi-part vehicle using beveled ExtrudeGeometry (and the classic
+ * Datsun 240K GT builder for `sports`), automotive MeshPhysicalMaterial clearcoat paint,
+ * tinted cabin glass, alloy rims, headlights, taillights, and contact shadow.
  */
 export function createVehicleRig(
   variant: 'sports' | 'muscle' | 'sedan' | 'police',
@@ -166,6 +634,73 @@ export function createVehicleRig(
   const group = new THREE.Group();
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
+
+  const isSports = variant === 'sports';
+  const isMuscle = variant === 'muscle';
+
+  // Use the detailed Datsun 240K GT (C110 Kenmeri Skyline) model for `sports` (front = -Z)
+  if (isSports) {
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: primaryColor,
+      metalness: 0.78,
+      roughness: 0.24,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+    });
+    const brakeLightMat = new THREE.MeshStandardMaterial({
+      color: 0xe6192e,
+      emissive: 0xcc1122,
+      emissiveIntensity: 1.2,
+      roughness: 0.16,
+    });
+
+    const chassis = populateDatsun240KGT(bodyGroup, bodyMat, brakeLightMat, castShadows);
+
+    // 4 Deep-Dish Retro Wheels with front steering pivots and userData.wheels = [FL, FR, RL, RR]
+    const frontWheelPivots: THREE.Group[] = [];
+    const wheelMeshes: THREE.Object3D[] = [];
+    const wheelPositions: [number, number, number, boolean][] = [
+      [-0.9, 0.36, -1.36, true], // Front Left
+      [0.9, 0.36, -1.36, true], // Front Right
+      [-0.9, 0.36, 1.35, false], // Rear Left
+      [0.9, 0.36, 1.35, false], // Rear Right
+    ];
+
+    for (const [wx, wy, wz, isFront] of wheelPositions) {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(wx, wy, wz);
+      const wheelSpinGroup = buildDatsunWheel(castShadows);
+      steerPivot.add(wheelSpinGroup);
+      group.add(steerPivot);
+      if (isFront) frontWheelPivots.push(steerPivot);
+      wheelMeshes.push(wheelSpinGroup);
+    }
+
+    group.userData.wheels = wheelMeshes;
+
+    // Soft Grounded Contact Shadow
+    const shadowPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.35, 5.75),
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.8,
+      }),
+    );
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = 0.025;
+    group.add(shadowPlane);
+
+    return {
+      group,
+      bodyGroup,
+      frontWheelPivots,
+      wheelMeshes,
+      brakeLightMat,
+      hitMeshes: [chassis],
+    };
+  }
 
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: variant === 'police' ? 0x171b22 : primaryColor,
@@ -190,10 +725,8 @@ export function createVehicleRig(
     roughness: 0.16,
   });
 
-  const isSports = variant === 'sports';
-  const isMuscle = variant === 'muscle';
   const length = 4.44;
-  const width = isSports ? 1.94 : 1.9;
+  const width = 1.9;
 
   // 1. Sculpted Beveled Car Body Shell
   const chassisMesh = new THREE.Mesh(carBodyGeometries[variant], paintMat);

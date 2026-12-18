@@ -52,7 +52,7 @@ const INITIAL_HUD: HudSnapshot = {
     totalChapters: 6,
     missionTypeLabel: 'PICKUP',
     title: 'MARINE DRIVE PICKUP',
-    objective: 'Enter the red Vice Turismo GT [F]',
+    objective: 'Enter the gold Datsun 240K GT [F]',
     dialogue:
       'Meera: Welcome back to JP Ganga Path, Kabir. Hop in your ride—Vikram Rai’s crew is moving fast.',
     distanceMeters: 4,

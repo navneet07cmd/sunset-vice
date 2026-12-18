@@ -21,7 +21,7 @@ export interface VehicleSpec {
 
 export const VEHICLE_SPECS: Record<'sports' | 'muscle' | 'sedan' | 'police', VehicleSpec> = {
   sports: {
-    name: 'Vice Turismo GT',
+    name: 'Datsun 240K GT',
     maxForwardSpeed: 31,
     maxReverseSpeed: 10,
     acceleration: 18,
