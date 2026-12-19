@@ -690,18 +690,38 @@ export function GameHud({
             e.currentTarget.blur();
             onTalk();
           }}
-          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 px-4 py-1.5 flex items-center gap-2 cursor-pointer"
-          style={{
-            bottom: hud.interactPrompt ? '5.25rem' : '2rem',
-            backgroundColor: 'rgba(22, 15, 32, 0.9)',
-            border: '1.5px solid #ffc83d',
-            borderRadius: 3,
-          }}
+          className={
+            touchControlsEnabled
+              ? 'pointer-events-auto fixed px-3 py-1.5 flex items-center gap-1.5 cursor-pointer'
+              : 'pointer-events-auto fixed left-1/2 -translate-x-1/2 px-4 py-1.5 flex items-center gap-2 cursor-pointer'
+          }
+          style={
+            touchControlsEnabled
+              ? {
+                  left: 'max(14px, env(safe-area-inset-left))',
+                  bottom: 'calc(max(22px, env(safe-area-inset-bottom)) + 152px)',
+                  backgroundColor: 'rgba(22, 15, 32, 0.92)',
+                  border: '1.5px solid #ffc83d',
+                  borderRadius: 3,
+                }
+              : {
+                  bottom: hud.interactPrompt ? '5.25rem' : '2rem',
+                  backgroundColor: 'rgba(22, 15, 32, 0.9)',
+                  border: '1.5px solid #ffc83d',
+                  borderRadius: 3,
+                }
+          }
         >
-          <span className="px-2 py-0.5 text-xs font-black bg-[#ffc83d] text-[#140d20] rounded-xs">
+          <span className="px-1.5 py-0.5 text-[11px] font-black bg-[#ffc83d] text-[#140d20] rounded-xs">
             T
           </span>
-          <span className="font-display text-lg tracking-wider text-[#fff6eb]">
+          <span
+            className={
+              touchControlsEnabled
+                ? 'font-display text-base tracking-wider text-[#fff6eb] whitespace-nowrap'
+                : 'font-display text-lg tracking-wider text-[#fff6eb]'
+            }
+          >
             {hud.talkPrompt}
           </span>
         </button>
@@ -715,9 +735,15 @@ export function GameHud({
         return (
           <div
             data-testid="dialogue-card"
-            className="fixed left-1/2 -translate-x-1/2 px-4 py-2.5 max-w-[90vw] w-[420px] transition-opacity duration-150"
+            className="fixed left-1/2 -translate-x-1/2 px-3.5 sm:px-4 py-2 sm:py-2.5 max-w-[92vw] w-[420px] transition-opacity duration-150"
             style={{
-              bottom: hud.talkPrompt && hud.interactPrompt ? '8.5rem' : hud.talkPrompt || hud.interactPrompt ? '5.5rem' : '2.25rem',
+              bottom: touchControlsEnabled
+                ? 'calc(max(22px, env(safe-area-inset-bottom)) + 244px)'
+                : hud.talkPrompt && hud.interactPrompt
+                  ? '8.5rem'
+                  : hud.talkPrompt || hud.interactPrompt
+                    ? '5.5rem'
+                    : '2.25rem',
               opacity: cardOpacity,
               backgroundColor: 'rgba(16, 12, 24, 0.94)',
               borderLeft: `4px solid ${hud.activeDialogue.accentHex}`,

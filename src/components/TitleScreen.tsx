@@ -152,13 +152,17 @@ export function TitleScreen({
       data-testid="splash-screen"
       onMouseMove={handleMouseMove}
       onMouseLeave={() => setTilt({ x: 0, y: 0 })}
-      className="fixed inset-0 z-20 flex flex-col justify-between h-screen w-screen overflow-hidden bg-black text-[#f4f4f5] select-none"
+      className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden bg-black text-[#f4f4f5] select-none"
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
     >
       {/* Top Cinema Letterbox Edge */}
-      <div className="h-[clamp(14px,3.2vh,38px)] shrink-0 bg-black" aria-hidden="true" />
+      <div className="h-[clamp(10px,2.4vh,38px)] shrink-0 bg-black" aria-hidden="true" />
 
       {/* Center Stage: Angled Perspective Artwork Frame inside Pure Black Viewport */}
-      <div className="relative flex-1 min-h-0 flex items-center justify-center px-[clamp(12px,3.8vw,64px)]">
+      <div className="relative flex-1 min-h-0 flex items-center justify-center px-[clamp(10px,3.8vw,64px)] pb-1 sm:pb-0">
         <div
           className="relative w-full h-full max-w-[1360px] max-h-[760px] overflow-hidden bg-[#18121f] shadow-[0_32px_90px_rgba(0,0,0,0.95)]"
           style={{
@@ -235,32 +239,32 @@ export function TitleScreen({
 
         {/* Iconic Stacked Emblem Logo overlapping bottom-left edge of the artwork frame */}
         <div
-          className="absolute left-[clamp(18px,4.8vw,78px)] bottom-[clamp(4px,2.2vh,22px)] z-10 pointer-events-none select-none"
+          className="absolute left-[clamp(14px,4.8vw,78px)] bottom-2 sm:bottom-[clamp(4px,2.2vh,22px)] z-10 pointer-events-none select-none"
           aria-label="Sunset Vice"
         >
-          <div className="relative flex flex-col items-start leading-[0.9]">
+          <div className="relative flex flex-col items-start leading-[0.88]">
             <span
               className="font-display splash-logo-stroke text-white tracking-[0.02em]"
-              style={{ fontSize: 'clamp(2.85rem, 6.2vw, 5.2rem)' }}
+              style={{ fontSize: 'clamp(2.25rem, 6.2vw, 5.2rem)' }}
             >
               SUNSET
             </span>
             <div className="flex items-end mt-0.5">
               <span
                 className="font-display splash-logo-stroke text-white tracking-[0.03em]"
-                style={{ fontSize: 'clamp(3.15rem, 6.8vw, 5.7rem)' }}
+                style={{ fontSize: 'clamp(2.45rem, 6.8vw, 5.7rem)' }}
               >
                 VICE
               </span>
               {/* Sharp Crest Badge (original JP Patna emblem) */}
               <div
-                className="ml-2 mb-1 sm:mb-2 px-2.5 py-0.5 sm:px-3 sm:py-1 -skew-x-6 border-[3px] border-black shadow-[0_6px_18px_rgba(0,0,0,0.9)]"
+                className="ml-1.5 sm:ml-2 mb-0.5 sm:mb-2 px-2 py-0.5 sm:px-3 sm:py-1 -skew-x-6 border-[2.5px] sm:border-[3px] border-black shadow-[0_6px_18px_rgba(0,0,0,0.9)]"
                 style={{
                   background:
                     'linear-gradient(155deg, #2d7a47 0%, #1d5732 55%, #123820 100%)',
                 }}
               >
-                <span className="font-display splash-sub-stroke text-[#f4f1ea] text-lg sm:text-2xl tracking-[0.08em] leading-none block">
+                <span className="font-display splash-sub-stroke text-[#f4f1ea] text-base sm:text-2xl tracking-[0.08em] leading-none block">
                   PATNA
                 </span>
               </div>
@@ -282,53 +286,71 @@ export function TitleScreen({
         </div>
       )}
 
-      {/* Single Ultra-Clean Pure-Black Bottom Command Strip (Reference Layout) */}
+      {/* Single Ultra-Clean Pure-Black Bottom Command Strip (Responsive on Mobile & Reference Layout on Desktop) */}
       <form
         onSubmit={handleSubmit}
         noValidate
         aria-label="Start Sunset Vice"
-        className="relative z-20 shrink-0 w-full bg-black border-t border-white/10 px-4 sm:px-8 py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-x-6 gap-y-2.5"
+        className="relative z-20 shrink-0 w-full bg-black border-t border-white/10 px-3 sm:px-8 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:flex-wrap md:flex-nowrap items-stretch sm:items-center justify-between gap-2 sm:gap-x-6 sm:gap-y-2.5"
       >
-        {/* Left: Compact Inline Player Name Input */}
-        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-          <label
-            htmlFor="player-name-input"
-            className="text-xs font-semibold tracking-wider uppercase text-[#a1a1aa] whitespace-nowrap shrink-0"
-          >
-            Player
-          </label>
-          <input
-            ref={nameInputRef}
-            id="player-name-input"
-            data-testid="player-name-input"
-            type="text"
-            value={nameInput}
-            maxLength={PLAYER_NAME_MAX_LENGTH}
-            autoComplete="given-name"
-            placeholder="Enter name"
-            onChange={(e) => {
-              setNameInput(e.target.value);
-              if (nameError) setNameError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.code === 'Space' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-                e.stopPropagation();
-              }
-            }}
-            className="w-[155px] sm:w-[190px] h-9 rounded-sm border border-white/20 bg-[#121215] px-3 text-sm font-medium text-white placeholder:text-[#71717a] focus:border-[#e5c07b] focus:outline-none focus:ring-1 focus:ring-[#e5c07b]"
-          />
+        {/* Left: Compact Inline Player Name Input (+ compact mobile slide selector) */}
+        <div className="flex items-center justify-between gap-2.5 min-w-0 sm:shrink-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-none">
+            <label
+              htmlFor="player-name-input"
+              className="text-[11px] sm:text-xs font-semibold tracking-wider uppercase text-[#a1a1aa] whitespace-nowrap shrink-0"
+            >
+              Player
+            </label>
+            <input
+              ref={nameInputRef}
+              id="player-name-input"
+              data-testid="player-name-input"
+              type="text"
+              value={nameInput}
+              maxLength={PLAYER_NAME_MAX_LENGTH}
+              autoComplete="given-name"
+              placeholder="Enter name"
+              onChange={(e) => {
+                setNameInput(e.target.value);
+                if (nameError) setNameError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.code === 'Space' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+                  e.stopPropagation();
+                }
+              }}
+              className="min-w-0 flex-1 sm:flex-none sm:w-[190px] h-9 rounded-sm border border-white/20 bg-[#121215] px-2.5 sm:px-3 text-sm font-medium text-white placeholder:text-[#71717a] focus:border-[#e5c07b] focus:outline-none focus:ring-1 focus:ring-[#e5c07b]"
+            />
+          </div>
+
+          {/* Mobile/Tablet Slide Switcher */}
+          <div className="flex lg:hidden items-center gap-1.5 shrink-0 pl-1" role="group" aria-label="Switch splash scene">
+            {SPLASH_SLIDES.map((slide, idx) => (
+              <button
+                key={slide.id}
+                type="button"
+                aria-label={`View ${slide.caption}`}
+                aria-current={idx === activeSlide ? 'true' : undefined}
+                onClick={() => setActiveSlide(idx)}
+                className={`h-1.5 rounded-none transition-all cursor-pointer ${
+                  idx === activeSlide ? 'w-5 bg-[#e5c07b]' : 'w-2.5 bg-white/30 hover:bg-white/55'
+                }`}
+              />
+            ))}
+          </div>
         </div>
 
-        {/* Center: Iconic Key-Cap Mode Prompts (Matching Reference Screenshot) */}
-        <div className="flex items-center gap-3 sm:gap-5 shrink-0">
+        {/* Center: Tap-Friendly Buttons on Mobile, Iconic Key-Cap Mode Prompts on Desktop */}
+        <div className="flex items-center gap-2 sm:gap-5 sm:shrink-0">
           <button
             type="button"
             data-freeplay="true"
             onClick={() => handleLaunch('freeplay')}
-            className="group flex items-center gap-2 h-9 px-2 text-sm font-semibold text-[#e4e4e7] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5c07b]"
+            className="group flex-1 sm:flex-none flex items-center justify-center gap-2 h-10 sm:h-9 px-3 sm:px-2 rounded-sm sm:rounded-none border border-white/25 sm:border-0 bg-white/10 sm:bg-transparent text-xs sm:text-sm font-semibold text-[#f4f4f5] sm:text-[#e4e4e7] hover:text-white active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5c07b]"
           >
             <span>Sandbox Mode</span>
-            <kbd className="inline-flex items-center justify-center rounded-sm border border-white/45 bg-white text-black px-2 py-0.5 text-[11px] font-bold tracking-wide leading-none group-hover:bg-[#f4f4f5]">
+            <kbd className="hidden sm:inline-flex items-center justify-center rounded-sm border border-white/45 bg-white text-black px-2 py-0.5 text-[11px] font-bold tracking-wide leading-none group-hover:bg-[#f4f4f5]">
               SPACE
             </kbd>
           </button>
@@ -336,16 +358,16 @@ export function TitleScreen({
           <button
             type="submit"
             data-start="true"
-            className="group flex items-center gap-2 h-9 px-2 text-sm font-semibold text-[#f5d08a] hover:text-[#ffe3a8] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5c07b]"
+            className="group flex-1 sm:flex-none flex items-center justify-center gap-2 h-10 sm:h-9 px-3 sm:px-2 rounded-sm sm:rounded-none border border-[#e5c07b] sm:border-0 bg-[#e5c07b] sm:bg-transparent text-xs sm:text-sm font-bold sm:font-semibold text-black sm:text-[#f5d08a] hover:sm:text-[#ffe3a8] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5c07b]"
           >
             <span>Story Mode</span>
-            <kbd className="inline-flex items-center justify-center rounded-sm border border-[#e5c07b] bg-[#e5c07b] text-black px-2.5 py-0.5 text-[11px] font-bold tracking-wide leading-none group-hover:bg-[#f2d497]">
+            <kbd className="hidden sm:inline-flex items-center justify-center rounded-sm border border-[#e5c07b] bg-[#e5c07b] text-black px-2.5 py-0.5 text-[11px] font-bold tracking-wide leading-none group-hover:bg-[#f2d497]">
               ENTER
             </kbd>
           </button>
         </div>
 
-        {/* Right: Minimal Slide Selector + Quiet Credit */}
+        {/* Right: Minimal Slide Selector + Quiet Credit (Desktop) */}
         <div className="hidden lg:flex items-center gap-4 shrink-0">
           <div className="flex items-center gap-1.5" role="group" aria-label="Switch splash scene">
             {SPLASH_SLIDES.map((slide, idx) => (

@@ -241,7 +241,7 @@ export default function App() {
   );
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#1b1526]">
+    <main className="fixed inset-0 overflow-hidden bg-[#1b1526]">
       {/* Isolated WebGL Canvas Container — React HUD updates never tear down renderer */}
       <div
         ref={canvasMountRef}
