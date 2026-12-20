@@ -1,17 +1,53 @@
 import { useEffect, useRef } from 'react';
 import {
+  AIRPORT_BOUNDARY_SEGMENTS,
+  AIRPORT_GATE_RANGES,
+  AIRPORT_RUNWAY_HALF_W,
+  AIRPORT_RUNWAY_MAX_X,
+  AIRPORT_RUNWAY_MIN_X,
+  AIRPORT_RUNWAY_Z,
   BRIDGE_HALF_WIDTH,
   BRIDGE_X_COORDS,
   CITY_BUILDINGS,
+  DIGHA_AIIMS_ELEVATED_X,
+  DIGHA_AIIMS_ELEVATED_Z_MAX,
+  DIGHA_AIIMS_ELEVATED_Z_MIN,
+  EXPRESSWAY_HALF_WIDTH,
+  EXPRESSWAY_TUNNEL_EAST_END_X,
+  EXPRESSWAY_TUNNEL_EAST_PORTAL_X,
+  EXPRESSWAY_TUNNEL_NORTH_Z,
+  EXPRESSWAY_TUNNEL_SOUTH_PORTAL_X,
+  EXPRESSWAY_TUNNEL_SOUTH_Z,
+  EXPRESSWAY_TUNNEL_WEST_END_X,
+  EXPRESSWAY_TUNNEL_WEST_PORTAL_X,
+  EXPRESSWAY_Z,
+  GANDHI_MAIDAN_POS,
+  JAGDEO_PATH_POS,
   MAP_BOUND_MAX_X,
   MAP_BOUND_MAX_Z,
   MAP_BOUND_MIN_X,
   MAP_BOUND_MIN_Z,
+  MARINA_LAKE_CENTER,
+  MARINA_LAKE_RX,
+  MARINA_LAKE_RZ,
+  MARKET_CENTER,
+  MARKET_HALF_D,
+  MARKET_HALF_W,
+  MID_RING_X_COORDS,
+  NORTH_RING_Z,
   OCEAN_START_Z,
+  OUTER_BYPASS_XS,
   OUTER_ROAD_COORDS,
+  RAILWAY_BOUNDARY_SEGMENTS,
+  RAILWAY_Z,
   RIVER_END_Z,
   ROAD_COORDS,
+  ROUNDABOUT_INNER_R,
+  ROUNDABOUT_OUTER_R,
   SOUTH_BANK_ROAD_Z,
+  STATION_BOUNDARY_SEGMENTS,
+  STATION_PLATFORM_HALF_W,
+  STATION_X,
 } from '../game/cityLayout';
 import type { MinimapBlip } from '../game/types';
 
@@ -24,7 +60,7 @@ interface MinimapProps {
   size?: number;
 }
 
-const VIEW_RADIUS = 110; // meters visible from center to edge
+const VIEW_RADIUS = 175;
 
 export function Minimap({
   playerX,
@@ -60,22 +96,27 @@ export function Minimap({
     const toMapX = (wx: number) => half + (wx - playerX) * scale;
     const toMapY = (wz: number) => half + (wz - playerZ) * scale;
 
-    // Distant mountain foothills ring around perimeter
     ctx.fillStyle = '#2d3644';
-    const northMtnY = toMapY(-180);
+    const northMtnY = toMapY(MAP_BOUND_MIN_Z - 4);
     if (northMtnY > 0) ctx.fillRect(0, 0, size, Math.min(size, northMtnY));
-    const southHillY = toMapY(220);
+    const southHillY = toMapY(MAP_BOUND_MAX_Z + 4);
     if (southHillY < size) ctx.fillRect(0, Math.max(0, southHillY), size, size - Math.max(0, southHillY));
-    const westMtnX = toMapX(-198);
+    const westMtnX = toMapX(MAP_BOUND_MIN_X - 4);
     if (westMtnX > 0) ctx.fillRect(0, 0, Math.min(size, westMtnX), size);
-    const eastMtnX = toMapX(198);
+    const eastMtnX = toMapX(MAP_BOUND_MAX_X + 4);
     if (eastMtnX < size) ctx.fillRect(Math.max(0, eastMtnX), 0, size - Math.max(0, eastMtnX), size);
 
-    // Core downtown concrete district
     ctx.fillStyle = '#231d30';
     ctx.fillRect(toMapX(-100), toMapY(-100), 200 * scale, (OCEAN_START_Z + 100) * scale);
 
-    // Ganga River channel spanning east-west
+    ctx.fillStyle = '#7c4a2e';
+    ctx.fillRect(toMapX(MARKET_CENTER.x - MARKET_HALF_W), toMapY(MARKET_CENTER.z - MARKET_HALF_D), MARKET_HALF_W * 2 * scale, MARKET_HALF_D * 2 * scale);
+
+    ctx.fillStyle = '#187591';
+    ctx.beginPath();
+    ctx.ellipse(toMapX(MARINA_LAKE_CENTER.x), toMapY(MARINA_LAKE_CENTER.z), MARINA_LAKE_RX * scale, MARINA_LAKE_RZ * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     const riverTopY = toMapY(OCEAN_START_Z);
     const riverBotY = toMapY(RIVER_END_Z);
     if (riverBotY > 0 && riverTopY < size) {
@@ -83,37 +124,182 @@ export function Minimap({
       ctx.fillRect(0, Math.max(0, riverTopY), size, Math.min(size, riverBotY) - Math.max(0, riverTopY));
     }
 
-    // Core & extended road grid avenues
     ctx.fillStyle = '#474356';
     const roadW = 14 * scale;
+    const northRingY = toMapY(NORTH_RING_Z);
+    const expTopY = toMapY(EXPRESSWAY_Z);
     for (const rx of ROAD_COORDS) {
       const mx = toMapX(rx) - roadW / 2;
-      ctx.fillRect(mx, Math.max(0, toMapY(-144) - roadW / 2), roadW, Math.min(size, riverTopY) - Math.max(0, toMapY(-144) - roadW / 2));
+      const topY = rx === -24 ? expTopY : northRingY - roadW / 2;
+      ctx.fillRect(mx, Math.max(0, topY), roadW, Math.min(size, riverTopY) - Math.max(0, topY));
     }
     for (const rz of ROAD_COORDS) {
       const my = toMapY(rz) - roadW / 2;
-      ctx.fillRect(Math.max(0, toMapX(-144) - roadW / 2), my, Math.min(size, toMapX(144) + roadW / 2) - Math.max(0, toMapX(-144) - roadW / 2), roadW);
+      const maxX = rz === -72 || rz === 72 ? 298 : 240;
+      ctx.fillRect(Math.max(0, toMapX(-maxX) - roadW / 2), my, Math.min(size, toMapX(maxX) + roadW / 2) - Math.max(0, toMapX(-maxX) - roadW / 2), roadW);
+    }
+    for (const mx of [...MID_RING_X_COORDS, ...OUTER_ROAD_COORDS]) {
+      ctx.fillRect(toMapX(mx) - roadW / 2, northRingY - roadW / 2, roadW, riverTopY - northRingY + roadW / 2);
+    }
+    // Danapur-Khagaul & Zero Mile Outer Bypasses (±298)
+    for (const bx of OUTER_BYPASS_XS) {
+      const topY = toMapY(EXPRESSWAY_Z - EXPRESSWAY_HALF_WIDTH);
+      const botY = toMapY(72) + roadW / 2;
+      ctx.fillRect(toMapX(bx) - roadW / 2, topY, roadW, botY - topY);
+    }
+    // Gandhi Maidan (108, -102) & Jagdeo Path (-108, -102) Civic Roundabouts + feeder roads
+    for (const center of [GANDHI_MAIDAN_POS, JAGDEO_PATH_POS]) {
+      const rx = toMapX(center.x);
+      const ry = toMapY(center.z);
+      ctx.fillStyle = '#525264';
+      ctx.fillRect(rx - roadW * 0.45, toMapY(EXPRESSWAY_Z), roadW * 0.9, toMapY(-72) - toMapY(EXPRESSWAY_Z));
+      ctx.fillRect(toMapX(center.x - 36), ry - roadW * 0.45, 72 * scale, roadW * 0.9);
+      ctx.beginPath();
+      ctx.arc(rx, ry, ROUNDABOUT_OUTER_R * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.arc(rx, ry, ROUNDABOUT_INNER_R * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+    // Digha-AIIMS Elevated Flyover highlight along x=-144
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.85)';
+    ctx.lineWidth = Math.max(1.8, 7 * scale);
+    ctx.beginPath();
+    ctx.moveTo(toMapX(DIGHA_AIIMS_ELEVATED_X), toMapY(DIGHA_AIIMS_ELEVATED_Z_MIN));
+    ctx.lineTo(toMapX(DIGHA_AIIMS_ELEVATED_X), toMapY(DIGHA_AIIMS_ELEVATED_Z_MAX));
+    ctx.stroke();
+    ctx.fillStyle = '#525264';
+    ctx.fillRect(toMapX(-240) - roadW / 2, northRingY - roadW / 2, 480 * scale + roadW, roadW);
+
+    const expW = EXPRESSWAY_HALF_WIDTH * 2 * scale;
+    const expY = toMapY(EXPRESSWAY_Z);
+    const northTunY = toMapY(EXPRESSWAY_TUNNEL_NORTH_Z);
+    const westTunX = toMapX(EXPRESSWAY_TUNNEL_WEST_END_X);
+    const eastTunX = toMapX(EXPRESSWAY_TUNNEL_EAST_END_X);
+
+    ctx.fillStyle = '#525264';
+    ctx.fillRect(toMapX(EXPRESSWAY_TUNNEL_WEST_PORTAL_X), expY - expW / 2, (EXPRESSWAY_TUNNEL_EAST_PORTAL_X - EXPRESSWAY_TUNNEL_WEST_PORTAL_X) * scale, expW);
+
+    const southTunY = toMapY(EXPRESSWAY_TUNNEL_SOUTH_Z);
+    const southPortalX = toMapX(EXPRESSWAY_TUNNEL_SOUTH_PORTAL_X);
+
+    // Connected underground trans-mountain & sub-river tunnel loop (West -> North -> East -> Under-River -> South Bank Road outside Airport)
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.92)';
+    ctx.fillRect(westTunX - expW / 2, expY - expW / 2, (toMapX(EXPRESSWAY_TUNNEL_WEST_PORTAL_X) - (westTunX - expW / 2)), expW);
+    ctx.fillRect(toMapX(EXPRESSWAY_TUNNEL_EAST_PORTAL_X), expY - expW / 2, (eastTunX + expW / 2 - toMapX(EXPRESSWAY_TUNNEL_EAST_PORTAL_X)), expW);
+    ctx.fillRect(westTunX - expW / 2, northTunY - expW / 2, expW, expY - northTunY + expW);
+    ctx.fillRect(eastTunX - expW / 2, northTunY - expW / 2, expW, southTunY - northTunY + expW);
+    ctx.fillRect(westTunX - expW / 2, northTunY - expW / 2, eastTunX - westTunX + expW, expW);
+    ctx.fillRect(southPortalX, southTunY - expW / 2, eastTunX + expW / 2 - southPortalX, expW);
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([3, 2]);
+    ctx.beginPath();
+    ctx.moveTo(toMapX(EXPRESSWAY_TUNNEL_WEST_PORTAL_X), expY);
+    ctx.lineTo(westTunX, expY);
+    ctx.lineTo(westTunX, northTunY);
+    ctx.lineTo(eastTunX, northTunY);
+    ctx.lineTo(eastTunX, expY);
+    ctx.lineTo(toMapX(EXPRESSWAY_TUNNEL_EAST_PORTAL_X), expY);
+    // Sub-river leg from East NH-31 T-junction to South Bank Airport Road Portal (z=196)
+    ctx.moveTo(eastTunX, expY);
+    ctx.lineTo(eastTunX, southTunY);
+    ctx.lineTo(southPortalX, southTunY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(toMapX(EXPRESSWAY_TUNNEL_WEST_PORTAL_X), expY);
+    ctx.lineTo(toMapX(EXPRESSWAY_TUNNEL_EAST_PORTAL_X), expY);
+    ctx.stroke();
+
+    // North bank bridge approach connectors (z=72 to OCEAN_START_Z) for all 4 bridges
+    ctx.fillStyle = '#525264';
+    const bConnTopY = toMapY(72);
+    for (const bx of BRIDGE_X_COORDS) {
+      ctx.fillRect(toMapX(bx) - expW * 0.42, bConnTopY, expW * 0.84, Math.max(2, riverTopY - bConnTopY + 1));
     }
 
-    // Outer mountain/valley ring highways
-    const outerLeft = toMapX(OUTER_ROAD_COORDS[0]);
-    const outerRight = toMapX(OUTER_ROAD_COORDS[1]);
-    const outerTop = toMapY(OUTER_ROAD_COORDS[0]);
-    const outerSpanX = outerRight - outerLeft + roadW;
-    ctx.fillRect(outerLeft - roadW / 2, outerTop - roadW / 2, outerSpanX, roadW);
-    ctx.fillRect(outerLeft - roadW / 2, outerTop - roadW / 2, roadW, toMapY(72) - outerTop + roadW);
-    ctx.fillRect(outerRight - roadW / 2, outerTop - roadW / 2, roadW, toMapY(72) - outerTop + roadW);
+    const railY = toMapY(RAILWAY_Z);
+    ctx.save();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = Math.max(1.5, 4 * scale);
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(toMapX(-320), railY);
+    ctx.lineTo(toMapX(320), railY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(toMapX(STATION_X - STATION_PLATFORM_HALF_W), railY - 7 * scale, STATION_PLATFORM_HALF_W * 2 * scale, 5 * scale);
 
-    // Two Ganga River Bridges & South Riverbank Scenic Road
     ctx.fillStyle = '#6c7280';
     for (const bx of BRIDGE_X_COORDS) {
       ctx.fillRect(toMapX(bx - BRIDGE_HALF_WIDTH), riverTopY, BRIDGE_HALF_WIDTH * 2 * scale, riverBotY - riverTopY);
     }
     ctx.fillStyle = '#474356';
-    ctx.fillRect(toMapX(-165), toMapY(SOUTH_BANK_ROAD_Z) - roadW / 2, 330 * scale, roadW);
+    ctx.fillRect(toMapX(-298), toMapY(SOUTH_BANK_ROAD_Z) - roadW / 2, 596 * scale, roadW);
     for (const bx of BRIDGE_X_COORDS) {
       ctx.fillRect(toMapX(bx) - roadW / 2, riverBotY, roadW, toMapY(SOUTH_BANK_ROAD_Z) - riverBotY + roadW / 2);
     }
+    for (const [gMin, gMax] of AIRPORT_GATE_RANGES) {
+      const gx = (gMin + gMax) * 0.5;
+      ctx.fillRect(toMapX(gx) - roadW / 2, toMapY(SOUTH_BANK_ROAD_Z), roadW, 38 * scale);
+    }
+
+    ctx.fillStyle = '#2d313c';
+    ctx.fillRect(toMapX(AIRPORT_RUNWAY_MIN_X), toMapY(AIRPORT_RUNWAY_Z - AIRPORT_RUNWAY_HALF_W), (AIRPORT_RUNWAY_MAX_X - AIRPORT_RUNWAY_MIN_X) * scale, AIRPORT_RUNWAY_HALF_W * 2 * scale);
+    ctx.fillStyle = '#3b404c';
+    // Flush Apron (z=223..252) + East Cargo Gate Service Road (x=25..179, z=234..246)
+    ctx.fillRect(toMapX(-225), toMapY(223), 250 * scale, 29 * scale);
+    ctx.fillRect(toMapX(24), toMapY(234), 155 * scale, 12 * scale);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.6)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(toMapX(AIRPORT_RUNWAY_MIN_X + 10), toMapY(AIRPORT_RUNWAY_Z));
+    ctx.lineTo(toMapX(AIRPORT_RUNWAY_MAX_X - 10), toMapY(AIRPORT_RUNWAY_Z));
+    ctx.stroke();
+    ctx.restore();
+
+    // Crisp boundary lines for Airport, Railway corridor, and Station compound
+    ctx.save();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#fb923c';
+    ctx.beginPath();
+    for (const s of AIRPORT_BOUNDARY_SEGMENTS) {
+      ctx.moveTo(toMapX(s.x1), toMapY(s.z1));
+      ctx.lineTo(toMapX(s.x2), toMapY(s.z2));
+    }
+    ctx.stroke();
+
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = '#facc15';
+    ctx.beginPath();
+    for (const s of RAILWAY_BOUNDARY_SEGMENTS) {
+      ctx.moveTo(toMapX(s.x1), toMapY(s.z1));
+      ctx.lineTo(toMapX(s.x2), toMapY(s.z2));
+    }
+    ctx.stroke();
+
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.beginPath();
+    for (const s of STATION_BOUNDARY_SEGMENTS) {
+      ctx.moveTo(toMapX(s.x1), toMapY(s.z1));
+      ctx.lineTo(toMapX(s.x2), toMapY(s.z2));
+    }
+    ctx.stroke();
+    ctx.restore();
 
     // Building footprints
     ctx.fillStyle = '#362e46';
@@ -202,7 +388,37 @@ export function Minimap({
 
       if (dist > half - 7) continue;
 
-      if (blip.kind === 'police') {
+      if (blip.kind === 'train') {
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(bx - 6.5, by - 2, 13, 4);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(bx - 6.5, by - 2, 13, 4);
+      } else if (blip.kind === 'aircraft') {
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(blip.yaw ?? 0);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath();
+        ctx.moveTo(4.6, 0);
+        ctx.lineTo(-3.2, 3.2);
+        ctx.lineTo(-1.8, 0);
+        ctx.lineTo(-3.2, -3.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else if (blip.kind === 'boat') {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (blip.kind === 'landmark' && blip.label) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.font = 'bold 6.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(blip.label, bx, by);
+      } else if (blip.kind === 'police') {
         ctx.fillStyle = blip.alert ? '#ff385c' : '#3b82f6';
         ctx.beginPath();
         ctx.arc(bx, by, 3.4, 0, Math.PI * 2);

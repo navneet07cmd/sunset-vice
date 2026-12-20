@@ -347,32 +347,34 @@ export function MobileControls({
               <span className="text-[9px] font-black tracking-wider mt-0.5">AIM</span>
             </button>
 
-            {/* RELOAD — Top-Right of Action Arc */}
-            <button
-              type="button"
-              aria-label="Reload weapon"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onReload();
-              }}
-              className="pointer-events-auto absolute right-2 top-0 w-13 h-13 rounded-full flex flex-col items-center justify-center active:scale-95"
-              style={{
-                backgroundColor: hud.isReloading
-                  ? 'rgba(255, 190, 59, 0.9)'
-                  : 'rgba(20, 14, 30, 0.78)',
-                color: hud.isReloading ? '#120b1d' : '#ffd28e',
-                border: '2px solid rgba(255, 210, 142, 0.5)',
-                touchAction: 'none',
-              }}
-            >
-              <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.4">
-                <path d="M21 12a9 9 0 11-2.64-6.36" />
-                <path d="M21 3v6h-6" />
-              </svg>
-              <span className="text-[8px] font-black tracking-wider mt-0.5">
-                {hud.isReloading ? 'RLD' : 'RELOAD'}
-              </span>
-            </button>
+            {/* RELOAD — Top-Right of Action Arc (hidden while unarmed) */}
+            {!hud.isHolstered && (
+              <button
+                type="button"
+                aria-label="Reload weapon"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onReload();
+                }}
+                className="pointer-events-auto absolute right-2 top-0 w-13 h-13 rounded-full flex flex-col items-center justify-center active:scale-95"
+                style={{
+                  backgroundColor: hud.isReloading
+                    ? 'rgba(255, 190, 59, 0.9)'
+                    : 'rgba(20, 14, 30, 0.78)',
+                  color: hud.isReloading ? '#120b1d' : '#ffd28e',
+                  border: '2px solid rgba(255, 210, 142, 0.5)',
+                  touchAction: 'none',
+                }}
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.4">
+                  <path d="M21 12a9 9 0 11-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+                <span className="text-[8px] font-black tracking-wider mt-0.5">
+                  {hud.isReloading ? 'RLD' : 'RELOAD'}
+                </span>
+              </button>
+            )}
 
             {/* JUMP — Bottom-Left of Action Arc */}
             <button
@@ -396,10 +398,10 @@ export function MobileControls({
               <span className="text-[9px] font-black tracking-wider">JUMP</span>
             </button>
 
-            {/* PRIMARY FIRE TRIGGER (Supports Hold + Slide to Aim) — Bottom-Right */}
+            {/* PRIMARY FIRE / PUNCH TRIGGER (Supports Hold + Slide to Aim) — Bottom-Right */}
             <button
               type="button"
-              aria-label="Fire weapon"
+              aria-label={hud.isHolstered ? 'Punch attack' : 'Fire weapon'}
               onPointerDown={handleFireDown}
               onPointerMove={handleFireMove}
               onPointerUp={handleFireUp}
@@ -408,19 +410,29 @@ export function MobileControls({
               style={{
                 transform: pressedBtns.fire ? 'scale(0.92)' : 'scale(1)',
                 backgroundColor: pressedBtns.fire
-                  ? '#ff4d6d'
-                  : 'rgba(217, 56, 78, 0.9)',
+                  ? hud.isHolstered
+                    ? '#f59e0b'
+                    : '#ff4d6d'
+                  : hud.isHolstered
+                    ? 'rgba(217, 130, 32, 0.92)'
+                    : 'rgba(217, 56, 78, 0.9)',
                 color: '#fff8f2',
-                border: '3px solid #ffe0b5',
+                border: '2.5px solid #ffe0b5',
                 boxShadow: '0 4px 14px rgba(0, 0, 0, 0.55)',
                 touchAction: 'none',
               }}
             >
-              <svg viewBox="0 0 24 24" className="w-7 h-7 fill-current" aria-hidden="true">
-                <path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2L12 2z" />
-              </svg>
-              <span className="font-display text-base tracking-widest leading-none mt-0.5">
-                FIRE
+              {hud.isHolstered ? (
+                <svg viewBox="0 0 24 24" className="w-7 h-7 fill-current" aria-hidden="true">
+                  <path d="M7 11V6.5a1.5 1.5 0 013 0V9h1V5.5a1.5 1.5 0 013 0V9h1V6.5a1.5 1.5 0 013 0V11l2.2-.8a1.3 1.3 0 011.6 1.8l-3.3 5.2A4 4 0 0115.1 19H9a4 4 0 01-4-4v-3a1 1 0 012-1z" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" className="w-7 h-7 fill-current" aria-hidden="true">
+                  <path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2L12 2z" />
+                </svg>
+              )}
+              <span className="font-display text-sm tracking-widest leading-none mt-0.5">
+                {hud.isHolstered ? 'PUNCH' : 'FIRE'}
               </span>
             </button>
           </div>

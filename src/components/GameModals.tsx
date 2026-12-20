@@ -1,3 +1,4 @@
+import { WORLD_DISTRICTS } from '../game/cityLayout';
 import type { GamePlayMode, RunSummary } from '../game/types';
 
 interface PauseModalProps {
@@ -6,9 +7,17 @@ interface PauseModalProps {
   onResume: () => void;
   onRestart: () => void;
   onTitle: () => void;
+  onFastTravel?: (districtId: string) => void;
 }
 
-export function PauseModal({ playerName, playMode, onResume, onRestart, onTitle }: PauseModalProps) {
+export function PauseModal({
+  playerName,
+  playMode,
+  onResume,
+  onRestart,
+  onTitle,
+  onFastTravel,
+}: PauseModalProps) {
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center p-4"
@@ -18,33 +27,58 @@ export function PauseModal({ playerName, playMode, onResume, onRestart, onTitle 
       aria-label="Game Paused"
     >
       <div
-        className="w-full max-w-sm p-7 text-center"
+        className="w-full max-w-[468px] p-6 text-center"
         style={{
-          backgroundColor: '#1d152b',
-          border: '2px solid #ffd28e',
-          boxShadow: '6px 6px 0px #0d0814',
-          borderRadius: 4,
+          backgroundColor: '#16131f',
+          border: '1px solid rgba(255, 210, 142, 0.48)',
+          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.65)',
+          borderRadius: 6,
         }}
       >
-        <h2 className="font-display text-5xl text-[#fff5ea] tracking-widest">PAUSED</h2>
-        <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#2ee5d5] mt-1">
+        <h2 className="font-display text-4xl text-[#fff5ea] tracking-widest">PAUSED</h2>
+        <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#2ee5d5] mt-1">
           {playerName} · {playMode === 'freeplay' ? 'FREE PLAY' : 'STORY MODE'}
         </div>
-        <div className="w-20 h-1 mx-auto mt-2 mb-6 bg-[#ff5e84]" />
+        <div className="w-16 h-0.5 mx-auto mt-2 mb-4 bg-[#ff5e84]" />
 
-        <div className="flex flex-col gap-3">
+        {onFastTravel && (
+          <div className="mb-4 text-left">
+            <div className="text-[9px] font-black uppercase tracking-[0.2em] text-[#cbbdd8] mb-1.5 text-center">
+              Quick Travel
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {WORLD_DISTRICTS.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onFastTravel(d.id);
+                  }}
+                  className="px-1.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors hover:bg-[#2ee5d5] hover:text-[#150e22]"
+                  style={{
+                    backgroundColor: '#231d33',
+                    color: '#fde68a',
+                    border: '1px solid rgba(255, 210, 142, 0.25)',
+                    borderRadius: 3,
+                  }}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2.5">
           <button
             type="button"
             onClick={(e) => {
               e.currentTarget.blur();
               onResume();
             }}
-            className="font-display text-2xl py-2.5 tracking-widest cursor-pointer"
-            style={{
-              backgroundColor: '#2ee5d5',
-              color: '#150e22',
-              borderRadius: 3,
-            }}
+            className="font-display text-xl py-2 tracking-widest cursor-pointer"
+            style={{ backgroundColor: '#2ee5d5', color: '#150e22', borderRadius: 3 }}
           >
             RESUME
           </button>
@@ -54,11 +88,11 @@ export function PauseModal({ playerName, playMode, onResume, onRestart, onTitle 
               e.currentTarget.blur();
               onRestart();
             }}
-            className="font-display text-2xl py-2.5 tracking-widest cursor-pointer"
+            className="font-display text-xl py-2 tracking-widest cursor-pointer"
             style={{
               backgroundColor: '#2c2140',
               color: '#fff5ea',
-              border: '1.5px solid rgba(255, 210, 142, 0.45)',
+              border: '1px solid rgba(255, 210, 142, 0.35)',
               borderRadius: 3,
             }}
           >
@@ -70,7 +104,7 @@ export function PauseModal({ playerName, playMode, onResume, onRestart, onTitle 
               e.currentTarget.blur();
               onTitle();
             }}
-            className="font-display text-xl py-2 tracking-widest cursor-pointer text-[#d5c6e0]"
+            className="font-display text-lg py-1.5 tracking-widest cursor-pointer text-[#d5c6e0]"
             style={{
               backgroundColor: 'transparent',
               border: '1px solid rgba(255, 255, 255, 0.16)',
@@ -81,7 +115,7 @@ export function PauseModal({ playerName, playMode, onResume, onRestart, onTitle 
           </button>
         </div>
 
-        <div className="mt-5 text-[11px] font-bold uppercase tracking-[0.22em] text-[#cbbdd8]">
+        <div className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-[#9b8dae]">
           Developed by Navneet
         </div>
       </div>

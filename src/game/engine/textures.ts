@@ -49,17 +49,17 @@ function finalizeCanvasTexture(
 }
 
 function loadRealisticTile(
-  loader: THREE.TextureLoader,
   url: string,
   anisotropy: number,
   repeatX: number,
   repeatY: number,
+  fallbackHex: string,
   onReady?: (tex: THREE.Texture) => void,
 ): THREE.Texture {
-  const tex = loader.load(url, (loadedTex) => {
-    loadedTex.needsUpdate = true;
-    onReady?.(loadedTex);
-  });
+  const [fbC, fbCtx] = makeCanvas(512, 512);
+  fbCtx.fillStyle = fallbackHex;
+  fbCtx.fillRect(0, 0, 512, 512);
+  const tex: THREE.Texture = new THREE.CanvasTexture(fbC);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
@@ -67,6 +67,20 @@ function loadRealisticTile(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+
+  if (typeof Image !== 'undefined') {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (img.naturalWidth > 0) {
+        fbCtx.drawImage(img, 0, 0, 512, 512);
+        tex.needsUpdate = true;
+        onReady?.(tex);
+      }
+    };
+    img.src = url;
+  }
   return tex;
 }
 
@@ -77,10 +91,9 @@ export function createProceduralTexturePack(
   onTextureLoaded?: () => void,
 ): ProceduralTexturePack {
   const aniso = Math.max(1, Math.min(maxAnisotropy, 16));
-  const loader = new THREE.TextureLoader();
 
   // 1. Photorealistic Seamless Asphalt Albedo + Micro-Aggregate Bump + Tire-Track Roughness
-  const asphaltMap = loadRealisticTile(loader, ASPHALT_URL, aniso, 34, 30, onTextureLoaded);
+  const asphaltMap = loadRealisticTile(ASPHALT_URL, aniso, 34, 30, '#3b4048', onTextureLoaded);
 
   const [asphaltBumpC, abCtx] = makeCanvas(256, 256);
   abCtx.fillStyle = '#808080';
@@ -111,7 +124,7 @@ export function createProceduralTexturePack(
   const asphaltRoughness = finalizeCanvasTexture(asphaltRoughC, false, aniso, 16, 14);
 
   // 2. Photorealistic Seamless Poured Concrete Sidewalk Albedo + Expansion Joint Bump
-  const sidewalkMap = loadRealisticTile(loader, SIDEWALK_URL, aniso, 8, 8, onTextureLoaded);
+  const sidewalkMap = loadRealisticTile(SIDEWALK_URL, aniso, 8, 8, '#a6a09a', onTextureLoaded);
 
   const [swBumpC, swbCtx] = makeCanvas(256, 256);
   swbCtx.fillStyle = '#a0a0a0';
@@ -135,9 +148,8 @@ export function createProceduralTexturePack(
 
   // 3. Photorealistic Modern Limestone & Glass Skyscraper Facade
   const facadeClones: THREE.Texture[] = [];
-  const buildingFacadeBase = loadRealisticTile(loader, FACADE_URL, aniso, 1, 1, (loadedTex) => {
+  const buildingFacadeBase = loadRealisticTile(FACADE_URL, aniso, 1, 1, '#94a3b8', () => {
     for (const clone of facadeClones) {
-      clone.image = loadedTex.image;
       clone.needsUpdate = true;
     }
     facadeClones.length = 0;
@@ -295,20 +307,20 @@ export function createProceduralTexturePack(
   palmFrondMap.anisotropy = aniso;
   palmFrondMap.needsUpdate = true;
 
-  // 5. Natural Realistic Coastal Ocean Water Albedo + Ripple Bump
+  // 5. Vibrant Flowing Ganga River Water Albedo + Ripple Bump
   const [waterC, wCtx] = makeCanvas(256, 256);
   const wGrad = wCtx.createLinearGradient(0, 0, 0, 256);
-  wGrad.addColorStop(0, '#164d63');
-  wGrad.addColorStop(0.5, '#1b6078');
-  wGrad.addColorStop(1, '#14475c');
+  wGrad.addColorStop(0, '#0f7eb0');
+  wGrad.addColorStop(0.5, '#1997cc');
+  wGrad.addColorStop(1, '#0e74a3');
   wCtx.fillStyle = wGrad;
   wCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 140; i++) {
     const x = (i * 53) % 256;
     const y = (i * 29) % 256;
     wCtx.fillStyle =
-      i % 4 === 0 ? 'rgba(220, 240, 248, 0.14)' : 'rgba(10, 38, 52, 0.18)';
-    wCtx.fillRect(x, y, 22 + (i % 28), 3);
+      i % 3 === 0 ? 'rgba(186, 238, 255, 0.28)' : 'rgba(6, 74, 108, 0.22)';
+    wCtx.fillRect(x, y, 24 + (i % 30), 3);
   }
   const waterMap = finalizeCanvasTexture(waterC, true, aniso, 18, 12);
 
@@ -379,9 +391,9 @@ export function createBuildingFacadeTexture(
   // Real-world architectural scale: 1 tile (~3 bays x 4 floors) spans ~10.5m wide x 13.5m tall
   cloned.repeat.set(Math.max(1, Math.round(widthMeters / 10.5)), Math.max(1, Math.round(heightMeters / 13.5)));
   cloned.colorSpace = THREE.SRGBColorSpace;
-  const img = base.image as HTMLImageElement | HTMLCanvasElement | undefined;
+  const img = base.image as HTMLImageElement | HTMLCanvasElement | null | undefined;
   const isReady =
-    img !== undefined &&
+    Boolean(img) &&
     (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement
       ? img.complete && img.naturalWidth > 0
       : true);

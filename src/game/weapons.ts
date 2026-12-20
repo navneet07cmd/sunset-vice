@@ -65,11 +65,26 @@ export interface WeaponSlotState {
   ammoReserve: number;
 }
 
+export const MELEE_PUNCH_RANGE = 2.65;
+export const MELEE_PUNCH_MIN_DOT = 0.28;
+
+export interface PunchResult {
+  punched: boolean;
+  hand: 'left' | 'right';
+  comboStep: 0 | 1 | 2;
+  damage: number;
+  knockback: number;
+  duration: number;
+}
+
 export class WeaponSystem {
   public activeWeapon: WeaponId = 'sidearm';
   public holstered = false;
   public slots: Record<WeaponId, WeaponSlotState>;
   public fireCooldown = 0;
+  public punchCooldown = 0;
+  public punchComboTimer = 0;
+  public punchComboIndex: 0 | 1 | 2 = 0;
   public isReloading = false;
   public reloadTimer = 0;
   public muzzleFlashTimer = 0;
@@ -92,6 +107,9 @@ export class WeaponSystem {
     this.holstered = false;
     this.slots = this.createInitialSlots();
     this.fireCooldown = 0;
+    this.punchCooldown = 0;
+    this.punchComboTimer = 0;
+    this.punchComboIndex = 0;
     this.isReloading = false;
     this.reloadTimer = 0;
     this.muzzleFlashTimer = 0;
@@ -144,6 +162,46 @@ export class WeaponSystem {
     return true;
   }
 
+  public refillReserveAmmo(fraction = 0.6): void {
+    for (const id of WEAPON_ORDER) {
+      const spec = WEAPON_SPECS[id];
+      const slot = this.slots[id];
+      const add = Math.max(spec.magSize, Math.round(spec.maxReserve * fraction));
+      slot.ammoReserve = Math.min(spec.maxReserve, slot.ammoReserve + add);
+    }
+  }
+
+  public tryPunch(allowWhenArmed = false): PunchResult {
+    if ((!this.holstered && !allowWhenArmed) || this.punchCooldown > 0) {
+      return {
+        punched: false,
+        hand: 'right',
+        comboStep: this.punchComboIndex,
+        damage: 0,
+        knockback: 0,
+        duration: 0,
+      };
+    }
+
+    const step = this.punchComboIndex;
+    const hand: 'left' | 'right' = step === 1 ? 'right' : step === 0 ? 'left' : 'right';
+    const damage = step === 2 ? 40 : step === 1 ? 26 : 22;
+    const knockback = step === 2 ? 8.2 : step === 1 ? 5.2 : 4.1;
+    const duration = step === 2 ? 0.36 : 0.27;
+    this.punchCooldown = step === 2 ? 0.42 : 0.3;
+    this.punchComboTimer = 1.05;
+    this.punchComboIndex = ((step + 1) % 3) as 0 | 1 | 2;
+
+    return {
+      punched: true,
+      hand,
+      comboStep: step,
+      damage,
+      knockback,
+      duration,
+    };
+  }
+
   public tryFire(isAiming: boolean): { fired: boolean; dryFire: boolean; spread: number } {
     if (this.holstered || this.isReloading || this.fireCooldown > 0) {
       return { fired: false, dryFire: false, spread: 0 };
@@ -177,6 +235,15 @@ export class WeaponSystem {
   public update(dt: number): { reloadCompleted: boolean } {
     if (this.fireCooldown > 0) {
       this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    }
+    if (this.punchCooldown > 0) {
+      this.punchCooldown = Math.max(0, this.punchCooldown - dt);
+    }
+    if (this.punchComboTimer > 0) {
+      this.punchComboTimer = Math.max(0, this.punchComboTimer - dt);
+      if (this.punchComboTimer === 0) {
+        this.punchComboIndex = 0;
+      }
     }
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);

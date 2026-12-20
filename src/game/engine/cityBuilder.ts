@@ -1,21 +1,37 @@
 import * as THREE from 'three';
 import {
   BOARDWALK_START_Z,
+  BOULDER_SPOTS,
   BRIDGE_HALF_WIDTH,
+  BRIDGE_PIER_TS,
   BRIDGE_X_COORDS,
   CITY_BUILDINGS,
+  EXPRESSWAY_HALF_WIDTH,
+  EXPRESSWAY_TUNNEL_EAST_END_X,
+  EXPRESSWAY_TUNNEL_NORTH_Z,
+  EXPRESSWAY_TUNNEL_SOUTH_PORTAL_X,
+  EXPRESSWAY_TUNNEL_SOUTH_Z,
+  EXPRESSWAY_TUNNEL_WEST_END_X,
+  EXPRESSWAY_Z,
+  getBridgeDeckY,
+  groundHeightAt,
   INTERSECTIONS,
   MAP_BOUND_MAX_X,
   MAP_BOUND_MAX_Z,
   MAP_BOUND_MIN_X,
   MAP_BOUND_MIN_Z,
+  MID_RING_X_COORDS,
+  NORTH_RING_Z,
   OCEAN_START_Z,
+  OUTER_PINE_TREES,
   OUTER_ROAD_COORDS,
+  PALM_TREE_SPOTS,
   RIVER_END_Z,
   ROAD_COORDS,
   ROAD_HALF_WIDTH,
   SIDEWALK_Y,
   SOUTH_BANK_ROAD_Z,
+  STREET_LAMP_SPOTS,
   WORLD_HALF_SIZE,
 } from '../cityLayout';
 import {
@@ -26,12 +42,14 @@ import {
   type TrafficLightRig,
 } from './models';
 import type { ProceduralTexturePack } from './textures';
+import { buildWorldLandmarks, type WorldLandmarkArtifacts } from './worldAssets';
 
 export interface CitySceneArtifacts {
   root: THREE.Group;
   trafficLightRigs: TrafficLightRig[];
   oceanMesh: THREE.Mesh;
   solidHitMeshes: THREE.Object3D[];
+  landmarks: WorldLandmarkArtifacts;
 }
 
 export function buildCityEnvironment(
@@ -48,9 +66,9 @@ export function buildCityEnvironment(
     roughness: 0.94,
     metalness: 0.02,
   });
-  const valleyGround = new THREE.Mesh(new THREE.PlaneGeometry(760, 420), valleyGrassMat);
+  const valleyGround = new THREE.Mesh(new THREE.PlaneGeometry(1180, 560), valleyGrassMat);
   valleyGround.rotation.x = -Math.PI / 2;
-  valleyGround.position.set(0, -0.04, -126);
+  valleyGround.position.set(0, -0.04, -186);
   valleyGround.receiveShadow = true;
   root.add(valleyGround);
   solidHitMeshes.push(valleyGround);
@@ -71,41 +89,33 @@ export function buildCityEnvironment(
   root.add(groundPlane);
   solidHitMeshes.push(groundPlane);
 
-  // Expanded Outer Scenic Mountain/Valley Ring Highways & Connectors
   const hwMat = new THREE.MeshStandardMaterial({
     color: 0x3f434c,
     roughness: 0.92,
     metalness: 0.04,
   });
   const hwWidth = ROAD_HALF_WIDTH * 2;
-  // North foothills highway (z = -144, x = -152..152)
-  const northHw = new THREE.Mesh(new THREE.PlaneGeometry(304, hwWidth), hwMat);
-  northHw.rotation.x = -Math.PI / 2;
-  northHw.position.set(0, 0.005, OUTER_ROAD_COORDS[0]);
-  northHw.receiveShadow = true;
-  // West & East valley highways (x = ±144, z = -151..82 connecting cleanly to boardwalk)
-  const westHw = new THREE.Mesh(new THREE.PlaneGeometry(hwWidth, 233), hwMat);
-  westHw.rotation.x = -Math.PI / 2;
-  westHw.position.set(OUTER_ROAD_COORDS[0], 0.005, -34.5);
-  westHw.receiveShadow = true;
-  const eastHw = new THREE.Mesh(new THREE.PlaneGeometry(hwWidth, 233), hwMat);
-  eastHw.rotation.x = -Math.PI / 2;
-  eastHw.position.set(OUTER_ROAD_COORDS[1], 0.005, -34.5);
-  eastHw.receiveShadow = true;
-  root.add(northHw, westHw, eastHw);
-  solidHitMeshes.push(northHw, westHw, eastHw);
-
-  // Extend the 4 core avenues smoothly out to the outer ring highways
+  for (const mx of [-144, 144]) {
+    const midHw = new THREE.Mesh(new THREE.PlaneGeometry(hwWidth, 322), hwMat);
+    midHw.rotation.x = -Math.PI / 2;
+    midHw.position.set(mx, 0.005, -82);
+    midHw.receiveShadow = true;
+    root.add(midHw);
+    solidHitMeshes.push(midHw);
+  }
   for (const rc of ROAD_COORDS) {
-    const extN = new THREE.Mesh(new THREE.PlaneGeometry(hwWidth, 46), hwMat);
+    // Terminate x=-24 boulevard cleanly at Expressway NH-31 T-junction (no road into station wall!)
+    const extNLen = rc === -24 ? 44 : 144;
+    const extNCenterZ = rc === -24 ? -114 : -170;
+    const extN = new THREE.Mesh(new THREE.PlaneGeometry(hwWidth, extNLen), hwMat);
     extN.rotation.x = -Math.PI / 2;
-    extN.position.set(rc, 0.004, -124);
-    const extW = new THREE.Mesh(new THREE.PlaneGeometry(46, hwWidth), hwMat);
+    extN.position.set(rc, 0.004, extNCenterZ);
+    const extW = new THREE.Mesh(new THREE.PlaneGeometry(148, hwWidth), hwMat);
     extW.rotation.x = -Math.PI / 2;
-    extW.position.set(-124, 0.004, rc);
-    const extE = new THREE.Mesh(new THREE.PlaneGeometry(46, hwWidth), hwMat);
+    extW.position.set(-170, 0.004, rc);
+    const extE = new THREE.Mesh(new THREE.PlaneGeometry(148, hwWidth), hwMat);
     extE.rotation.x = -Math.PI / 2;
-    extE.position.set(124, 0.004, rc);
+    extE.position.set(170, 0.004, rc);
     root.add(extN, extW, extE);
     solidHitMeshes.push(extN, extW, extE);
   }
@@ -142,20 +152,38 @@ export function buildCityEnvironment(
   dashGeoEW.rotateX(-Math.PI / 2);
 
   for (const rx of ROAD_COORDS) {
-    for (let z = -92; z <= 76; z += 7.5) {
+    const minDashZ = rx === -24 ? EXPRESSWAY_Z + 14 : NORTH_RING_Z + 10;
+    for (let z = minDashZ; z <= 76; z += 7.5) {
       if (ROAD_COORDS.some((rz) => Math.abs(z - rz) < ROAD_HALF_WIDTH + 1.5)) continue;
+      if (Math.abs(z - EXPRESSWAY_Z) < 13) continue;
+      if (Math.abs(z - -188) < 7) continue;
       const dash = new THREE.Mesh(dashGeoNS, yellowLineMat);
       dash.position.set(rx, 0.026, z);
       root.add(dash);
     }
   }
+  for (const mx of MID_RING_X_COORDS) {
+    for (let z = NORTH_RING_Z + 10; z <= 74; z += 10) {
+      if (ROAD_COORDS.some((rz) => Math.abs(z - rz) < ROAD_HALF_WIDTH + 2)) continue;
+      if (Math.abs(z - EXPRESSWAY_Z) < 13 || Math.abs(z - -188) < 7) continue;
+      const dash = new THREE.Mesh(dashGeoNS, yellowLineMat);
+      dash.position.set(mx, 0.026, z);
+      root.add(dash);
+    }
+  }
   for (const rz of ROAD_COORDS) {
-    for (let x = -96; x <= 96; x += 7.5) {
-      if (ROAD_COORDS.some((rx) => Math.abs(x - rx) < ROAD_HALF_WIDTH + 1.5)) continue;
+    for (let x = -232; x <= 232; x += 8.5) {
+      if ([...ROAD_COORDS, ...MID_RING_X_COORDS, ...OUTER_ROAD_COORDS].some((rx) => Math.abs(x - rx) < ROAD_HALF_WIDTH + 1.8)) continue;
       const dash = new THREE.Mesh(dashGeoEW, yellowLineMat);
       dash.position.set(x, 0.026, rz);
       root.add(dash);
     }
+  }
+  for (let x = -230; x <= 230; x += 10) {
+    if ([...ROAD_COORDS, ...MID_RING_X_COORDS, ...OUTER_ROAD_COORDS].some((rx) => Math.abs(x - rx) < ROAD_HALF_WIDTH + 2)) continue;
+    const dash = new THREE.Mesh(dashGeoEW, yellowLineMat);
+    dash.position.set(x, 0.026, NORTH_RING_Z);
+    root.add(dash);
   }
 
   // Crosswalk stripes at all 16 intersections
@@ -248,18 +276,19 @@ export function buildCityEnvironment(
 
   // 4. Expanded Ganga Riverfront Promenade, Two Arched Bridges, Wide Flowing River & South Bank Highway
   const boardwalkMat = new THREE.MeshStandardMaterial({ color: 0x9c8267, roughness: 0.86 });
-  const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(420, 0.24, 10), boardwalkMat);
+  const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(640, 0.24, 10), boardwalkMat);
   boardwalk.position.set(0, 0.12, BOARDWALK_START_Z + 5);
   boardwalk.receiveShadow = true;
   root.add(boardwalk);
 
-  // North promenade guardrail segmented cleanly around the two bridge entrances at x=-24 and x=72
   const railMat = new THREE.MeshStandardMaterial({ color: 0xcfd4da, roughness: 0.35, metalness: 0.75 });
-  const railSegments: [number, number][] = [
-    [-200, -24 - BRIDGE_HALF_WIDTH],
-    [-24 + BRIDGE_HALF_WIDTH, 72 - BRIDGE_HALF_WIDTH],
-    [72 + BRIDGE_HALF_WIDTH, 200],
-  ];
+  const railSegments: [number, number][] = [];
+  let cursorX = -320;
+  for (const bx of BRIDGE_X_COORDS) {
+    railSegments.push([cursorX, bx - BRIDGE_HALF_WIDTH]);
+    cursorX = bx + BRIDGE_HALF_WIDTH;
+  }
+  railSegments.push([cursorX, 320]);
   for (const [rStart, rEnd] of railSegments) {
     const segLen = rEnd - rStart;
     if (segLen <= 1) continue;
@@ -268,86 +297,121 @@ export function buildCityEnvironment(
     root.add(railBar);
   }
 
-  // Sandy riverbank beaches along BOTH North (Patna Ghat) and South shores
   const sandMat = new THREE.MeshStandardMaterial({ color: 0xd6c4a3, roughness: 0.95 });
-  const northSand = new THREE.Mesh(new THREE.PlaneGeometry(820, 14), sandMat);
+  const northSand = new THREE.Mesh(new THREE.PlaneGeometry(1280, 14), sandMat);
   northSand.rotation.x = -Math.PI / 2;
   northSand.position.set(0, -0.22, OCEAN_START_Z + 5);
-  const southSand = new THREE.Mesh(new THREE.PlaneGeometry(820, 14), sandMat);
+  const southSand = new THREE.Mesh(new THREE.PlaneGeometry(1280, 14), sandMat);
   southSand.rotation.x = -Math.PI / 2;
   southSand.position.set(0, -0.14, RIVER_END_Z + 2);
   root.add(northSand, southSand);
 
-  // Wide Flowing Ganga River Water Surface (z = 92 .. 166, extending east-west across the whole valley!)
-  const riverDepth = RIVER_END_Z - OCEAN_START_Z + 20;
+  const riverDepth = RIVER_END_Z - OCEAN_START_Z + 22;
   const oceanMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(880, riverDepth),
-    new THREE.MeshPhysicalMaterial({
+    new THREE.PlaneGeometry(1280, riverDepth),
+    new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: textures.waterMap,
       bumpMap: textures.waterNormalBump,
-      bumpScale: 0.09,
-      roughness: 0.14,
-      metalness: 0.44,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.1,
+      bumpScale: 0.14,
+      roughness: 0.42,
+      metalness: 0.08,
     }),
   );
   oceanMesh.rotation.x = -Math.PI / 2;
   oceanMesh.position.set(0, -0.55, (OCEAN_START_Z + RIVER_END_Z) * 0.5);
   root.add(oceanMesh);
 
-  // South Riverbank Green Peninsula & Scenic Highway (connecting both bridges!)
-  const southLand = new THREE.Mesh(new THREE.PlaneGeometry(760, 180), valleyGrassMat);
+  const southLand = new THREE.Mesh(new THREE.PlaneGeometry(1180, 290), valleyGrassMat);
   southLand.rotation.x = -Math.PI / 2;
-  southLand.position.set(0, 0.08, RIVER_END_Z + 93);
+  southLand.position.set(0, 0.08, RIVER_END_Z + 145);
   southLand.receiveShadow = true;
   root.add(southLand);
   solidHitMeshes.push(southLand);
 
-  const southRoad = new THREE.Mesh(new THREE.PlaneGeometry(330, hwWidth), hwMat);
+  const southRoad = new THREE.Mesh(new THREE.PlaneGeometry(554, hwWidth + 3), hwMat);
   southRoad.rotation.x = -Math.PI / 2;
-  southRoad.position.set(0, 0.18, SOUTH_BANK_ROAD_Z);
+  southRoad.position.set(-21, 0.18, SOUTH_BANK_ROAD_Z);
   southRoad.receiveShadow = true;
   root.add(southRoad);
   solidHitMeshes.push(southRoad);
-  for (let x = -156; x <= 156; x += 9) {
+  for (let x = -286; x <= 246; x += 10) {
     if (BRIDGE_X_COORDS.some((bx) => Math.abs(x - bx) < hwWidth * 0.6)) continue;
     const dash = new THREE.Mesh(dashGeoEW, yellowLineMat);
     dash.position.set(x, 0.21, SOUTH_BANK_ROAD_Z);
     root.add(dash);
   }
-  for (let x = -140; x <= 140; x += 10) {
-    if (ROAD_COORDS.some((rx) => Math.abs(x - rx) < hwWidth * 0.6)) continue;
-    const dash = new THREE.Mesh(dashGeoEW, yellowLineMat);
-    dash.position.set(x, 0.032, OUTER_ROAD_COORDS[0]);
-    root.add(dash);
-  }
   for (const hx of OUTER_ROAD_COORDS) {
-    for (let z = -138; z <= 74; z += 10) {
+    for (let z = -226; z <= 74; z += 12) {
       if (ROAD_COORDS.some((rz) => Math.abs(z - rz) < hwWidth * 0.6)) continue;
       const dash = new THREE.Mesh(dashGeoNS, yellowLineMat);
       dash.position.set(hx, 0.032, z);
       root.add(dash);
     }
   }
-
   for (const bx of BRIDGE_X_COORDS) {
-    const conn = new THREE.Mesh(new THREE.PlaneGeometry(hwWidth, SOUTH_BANK_ROAD_Z - RIVER_END_Z + 12), hwMat);
-    conn.rotation.x = -Math.PI / 2;
-    conn.position.set(bx, 0.185, (RIVER_END_Z + SOUTH_BANK_ROAD_Z) * 0.5);
-    conn.receiveShadow = true;
-    root.add(conn);
-    solidHitMeshes.push(conn);
+    // South bank approach road (links bridge south exit cleanly to South Bank Highway z=196)
+    const connS = new THREE.Mesh(new THREE.PlaneGeometry(BRIDGE_HALF_WIDTH * 2, SOUTH_BANK_ROAD_Z - RIVER_END_Z + 14), hwMat);
+    connS.rotation.x = -Math.PI / 2;
+    connS.position.set(bx, 0.185, (RIVER_END_Z + SOUTH_BANK_ROAD_Z) * 0.5);
+    connS.receiveShadow = true;
+    root.add(connS);
+    solidHitMeshes.push(connS);
+    for (let z = RIVER_END_Z + 4; z < SOUTH_BANK_ROAD_Z - 4; z += 7) {
+      const dash = new THREE.Mesh(dashGeoNS, yellowLineMat);
+      dash.position.set(bx, 0.215, z);
+      root.add(dash);
+    }
+
+    // North bank approach road (links z=72 riverfront boulevard straight across boardwalk onto all 4 bridges)
+    const connNLen = OCEAN_START_Z - 72 + 4;
+    const connN = new THREE.Mesh(new THREE.PlaneGeometry(BRIDGE_HALF_WIDTH * 2, connNLen), hwMat);
+    connN.rotation.x = -Math.PI / 2;
+    connN.position.set(bx, 0.255, (72 + OCEAN_START_Z) * 0.5);
+    connN.receiveShadow = true;
+    root.add(connN);
+    solidHitMeshes.push(connN);
+    for (let z = 75; z < OCEAN_START_Z - 1; z += 6.5) {
+      const dash = new THREE.Mesh(dashGeoNS, yellowLineMat);
+      dash.position.set(bx, 0.282, z);
+      root.add(dash);
+    }
+    // Concrete curb edges flanking every north bridge entrance
+    for (const side of [-1, 1]) {
+      const curbN = new THREE.Mesh(
+        new THREE.BoxGeometry(0.65, 0.42, OCEAN_START_Z - BOARDWALK_START_Z + 1.5),
+        new THREE.MeshStandardMaterial({ color: 0x9aa2ae, roughness: 0.78 }),
+      );
+      curbN.position.set(bx + side * (BRIDGE_HALF_WIDTH - 0.32), 0.28, (BOARDWALK_START_Z + OCEAN_START_Z) * 0.5);
+      root.add(curbN);
+    }
   }
 
-  // Two Grand Arched Cable-Stayed Ganga River Bridges (JP Setu West x=-24 & East x=72)
+  // Four Grand Arched Cable-Stayed Ganga River Bridges (exact quaternion-oriented cables & deep riverbed piers)
   const bridgeConcreteMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ae, roughness: 0.78 });
+  const bridgePierDarkMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
   const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: 0x454a54, roughness: 0.88 });
-  const bridgeSteelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.36, metalness: 0.65 });
-  const cableMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.75 });
+  const bridgeSteelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.34, metalness: 0.68 });
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.32, metalness: 0.72 });
+  const anchorMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.7 });
+  const beaconRedMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
   const bridgeSpan = RIVER_END_Z - OCEAN_START_Z;
-  const bridgeSegs = 12;
+  const bridgeSegs = 14;
+  const _upAxis = new THREE.Vector3(0, 1, 0);
+  const addCableBetween = (
+    p1: THREE.Vector3,
+    p2: THREE.Vector3,
+    radius: number,
+    mat: THREE.Material,
+  ) => {
+    const dir = new THREE.Vector3().subVectors(p2, p1);
+    const len = dir.length();
+    if (len < 0.05) return;
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 6), mat);
+    cyl.position.copy(p1).add(p2).multiplyScalar(0.5);
+    cyl.quaternion.setFromUnitVectors(_upAxis, dir.normalize());
+    root.add(cyl);
+  };
 
   for (const bx of BRIDGE_X_COORDS) {
     const segLen = bridgeSpan / bridgeSegs;
@@ -355,61 +419,136 @@ export function buildCityEnvironment(
       const t0 = i / bridgeSegs;
       const t1 = (i + 1) / bridgeSegs;
       const tm = (t0 + t1) * 0.5;
-      const y0 = 0.16 + Math.sin(t0 * Math.PI) * 2.2;
-      const y1 = 0.16 + Math.sin(t1 * Math.PI) * 2.2;
+      const z0 = OCEAN_START_Z + t0 * bridgeSpan;
+      const z1 = OCEAN_START_Z + t1 * bridgeSpan;
+      const zm = OCEAN_START_Z + tm * bridgeSpan;
+      const y0 = getBridgeDeckY(z0);
+      const y1 = getBridgeDeckY(z1);
       const ym = (y0 + y1) * 0.5;
       const tilt = Math.atan2(y1 - y0, segLen);
-      const len = Math.hypot(segLen, y1 - y0) + 0.12;
+      const len = Math.hypot(segLen, y1 - y0) + 0.14;
 
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE_HALF_WIDTH * 2, 0.55, len), bridgeDeckMat);
-      deck.position.set(bx, ym - 0.28, OCEAN_START_Z + tm * bridgeSpan);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE_HALF_WIDTH * 2, 0.58, len), bridgeDeckMat);
+      deck.position.set(bx, ym - 0.29, zm);
       deck.rotation.x = -tilt;
       deck.receiveShadow = true;
       root.add(deck);
       solidHitMeshes.push(deck);
 
-      // Side concrete parapets
+      // Side concrete parapets seated flush on deck edges
       for (const side of [-1, 1]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.05, len), bridgeConcreteMat);
-        rail.position.set(bx + side * (BRIDGE_HALF_WIDTH - 0.3), ym + 0.42, OCEAN_START_Z + tm * bridgeSpan);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.0, len), bridgeConcreteMat);
+        rail.position.set(bx + side * (BRIDGE_HALF_WIDTH - 0.32), ym + 0.48, zm);
         rail.rotation.x = -tilt;
         root.add(rail);
       }
     }
 
-    // Center cable-stayed twin pylon towers + glowing stay cables + river piers
-    const midZ = (OCEAN_START_Z + RIVER_END_Z) * 0.5;
+    // Continuous tensioned steel safety guardrail ropes & concrete posts along both parapets
+    const postCount = 12;
     for (const side of [-1, 1]) {
-      const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.4, 24, 1.8), bridgeSteelMat);
-      pylon.position.set(bx + side * (BRIDGE_HALF_WIDTH - 0.5), 11.5, midZ);
-      root.add(pylon);
-      // Submerged concrete pier under deck
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(2.4, 4.0, 3.0), bridgeConcreteMat);
-      pier.position.set(bx + side * (BRIDGE_HALF_WIDTH - 2.0), 0.3, midZ);
-      root.add(pier);
-
-      // Diagonal stay cables fanning down to north & south bridge deck edges
-      for (const cOff of [-24, -14, 14, 24]) {
-        const targetY = 2.1;
-        const targetZ = midZ + cOff;
-        const dy = 21.5 - targetY;
-        const dz = targetZ - midZ;
-        const cLen = Math.hypot(dy, dz);
-        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, cLen, 6), cableMat);
-        cable.position.set(bx + side * (BRIDGE_HALF_WIDTH - 0.5), (21.5 + targetY) * 0.5, midZ + cOff * 0.5);
-        cable.rotation.x = Math.atan2(dz, dy);
-        root.add(cable);
+      const px = bx + side * (BRIDGE_HALF_WIDTH - 0.32);
+      const prevTop = new THREE.Vector3();
+      const prevMid = new THREE.Vector3();
+      for (let pi = 0; pi <= postCount; pi++) {
+        const pz = OCEAN_START_Z + (pi / postCount) * bridgeSpan;
+        const py = getBridgeDeckY(pz);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, 0.24), bridgeSteelMat);
+        post.position.set(px, py + 1.12, pz);
+        root.add(post);
+        const curTop = new THREE.Vector3(px, py + 1.62, pz);
+        const curMid = new THREE.Vector3(px, py + 1.24, pz);
+        if (pi > 0) {
+          addCableBetween(prevTop, curTop, 0.045, cableMat);
+          addCableBetween(prevMid, curMid, 0.032, cableMat);
+        }
+        prevTop.copy(curTop);
+        prevMid.copy(curMid);
       }
     }
-    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE_HALF_WIDTH * 2, 1.2, 1.6), bridgeSteelMat);
-    crossBeam.position.set(bx, 18.8, midZ);
-    root.add(crossBeam);
+
+    // Deep concrete bank piers positioned near shores (t = 0.10 / 0.90) leaving wide pier-free north & south ship channels
+    for (const pt of BRIDGE_PIER_TS) {
+      const pz = OCEAN_START_Z + pt * bridgeSpan;
+      const py = getBridgeDeckY(pz);
+      const pierCap = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE_HALF_WIDTH * 2 + 1.2, 0.75, 2.2), bridgeConcreteMat);
+      pierCap.position.set(bx, py - 0.85, pz);
+      root.add(pierCap);
+      for (const side of [-1, 1]) {
+        const shaftH = Math.max(2.0, py - 1.1 + 3.6);
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.25, shaftH, 12), bridgePierDarkMat);
+        shaft.position.set(bx + side * (BRIDGE_HALF_WIDTH - 2.6), -3.6 + shaftH * 0.5, pz);
+        root.add(shaft);
+      }
+    }
+
+    // Center cable-stayed twin portal pylon towers directly over deep riverbed piers
+    const midZ = (OCEAN_START_Z + RIVER_END_Z) * 0.5;
+    const midDeckY = getBridgeDeckY(midZ);
+    const pylonTopY = 27.5;
+    const pylonH = pylonTopY - (midDeckY - 0.4);
+    for (const side of [-1, 1]) {
+      const pylonX = bx + side * (BRIDGE_HALF_WIDTH + 0.1);
+      // Submerged concrete caisson pier directly centered under pylon tower
+      const caissonH = midDeckY + 4.0;
+      const caisson = new THREE.Mesh(new THREE.BoxGeometry(2.6, caissonH, 3.8), bridgePierDarkMat);
+      caisson.position.set(pylonX, -4.0 + caissonH * 0.5, midZ);
+      root.add(caisson);
+      // Waterline collar footing
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.9, 4.5), bridgeConcreteMat);
+      collar.position.set(pylonX, 0.05, midZ);
+      root.add(collar);
+      // Pier cap seat
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.7, 3.4), bridgeConcreteMat);
+      seat.position.set(pylonX, midDeckY - 0.25, midZ);
+      root.add(seat);
+
+      // Steel portal pylon tower standing squarely on pier seat
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.35, pylonH, 1.7), bridgeSteelMat);
+      pylon.position.set(pylonX, midDeckY - 0.4 + pylonH * 0.5, midZ);
+      root.add(pylon);
+      // Red aviation warning beacon on top of each tower
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), beaconRedMat);
+      beacon.position.set(pylonX, pylonTopY + 0.35, midZ);
+      root.add(beacon);
+
+      // Properly oriented harp/fan stay cables anchored EXACTLY from pylon saddles to deck parapet blocks
+      const stayPairs: ReadonlyArray<readonly [number, number]> = [
+        [26.2, -32],
+        [24.4, -23],
+        [22.6, -14],
+        [26.2, 32],
+        [24.4, 23],
+        [22.6, 14],
+      ];
+      for (const [topY, cOff] of stayPairs) {
+        const targetZ = midZ + cOff;
+        const deckY = getBridgeDeckY(targetZ);
+        const anchorX = bx + side * (BRIDGE_HALF_WIDTH - 0.32);
+        const anchorY = deckY + 0.98;
+
+        // Concrete cable anchor block sitting firmly on parapet
+        const socket = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.55, 0.95), anchorMat);
+        socket.position.set(anchorX, deckY + 0.85, targetZ);
+        root.add(socket);
+
+        const pTop = new THREE.Vector3(pylonX, topY, midZ);
+        const pDeck = new THREE.Vector3(anchorX, anchorY, targetZ);
+        addCableBetween(pTop, pDeck, 0.085, cableMat);
+      }
+    }
+
+    // Two overhead portal crossbeams spanning pylon-to-pylon above the high shipping arch
+    const lowerCrossBeam = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE_HALF_WIDTH * 2 + 0.6, 1.0, 1.35), bridgeSteelMat);
+    lowerCrossBeam.position.set(bx, 18.6, midZ);
+    const upperCrossBeam = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE_HALF_WIDTH * 2 + 0.6, 1.25, 1.55), bridgeSteelMat);
+    upperCrossBeam.position.set(bx, 25.8, midZ);
+    root.add(lowerCrossBeam, upperCrossBeam);
 
     // Bridge yellow median dashes pitched cleanly with the arched deck
     for (let z = OCEAN_START_Z + 4; z < RIVER_END_Z - 2; z += 7) {
-      const t = (z - OCEAN_START_Z) / bridgeSpan;
-      const y = 0.21 + Math.sin(t * Math.PI) * 2.2;
-      const slope = (Math.cos(t * Math.PI) * Math.PI * 2.2) / bridgeSpan;
+      const y = getBridgeDeckY(z) + 0.05;
+      const slope = getBridgeDeckY(z + 0.5) - getBridgeDeckY(z - 0.5);
       const dash = new THREE.Mesh(dashGeoNS, yellowLineMat);
       dash.position.set(bx, y, z);
       dash.rotation.x = -Math.atan(slope);
@@ -452,7 +591,32 @@ export function buildCityEnvironment(
       const ridge2 = 1 - Math.abs(Math.sin(wx * 0.039 - wz * 0.034 + seed * 1.3));
       const ridge3 = Math.abs(Math.sin(wx * 0.085 + wz * 0.072 + seed * 2.1));
       const hNorm = Math.pow(ridge1 * 0.56 + ridge2 * 0.30 + ridge3 * 0.14, 1.3);
-      const y = mask * maxHeight * (0.24 + hNorm * 0.98);
+      let y = mask * maxHeight * (0.24 + hNorm * 0.98);
+      // Lift mountain slopes cleanly above ALL 6 legs of the connected tunnel network (generous margin so coarse triangles never sag inside)
+      const tunPad = EXPRESSWAY_HALF_WIDTH + 20;
+      const inEntryCorridor =
+        ((posX < -300 && wx <= -258) || (posX > 300 && wx >= 258)) &&
+        Math.abs(wz - EXPRESSWAY_Z) < tunPad;
+      const inWestShaft =
+        wz <= EXPRESSWAY_Z + tunPad &&
+        wz >= EXPRESSWAY_TUNNEL_NORTH_Z - tunPad &&
+        Math.abs(wx - EXPRESSWAY_TUNNEL_WEST_END_X) < tunPad;
+      const inEastSubRiverShaft =
+        wz <= EXPRESSWAY_TUNNEL_SOUTH_Z + tunPad &&
+        wz >= EXPRESSWAY_TUNNEL_NORTH_Z - tunPad &&
+        Math.abs(wx - EXPRESSWAY_TUNNEL_EAST_END_X) < tunPad;
+      const inNorthConnector =
+        wx >= EXPRESSWAY_TUNNEL_WEST_END_X - tunPad &&
+        wx <= EXPRESSWAY_TUNNEL_EAST_END_X + tunPad &&
+        Math.abs(wz - EXPRESSWAY_TUNNEL_NORTH_Z) < tunPad;
+      const inSouthBankConnector =
+        posX > 300 &&
+        wx >= EXPRESSWAY_TUNNEL_SOUTH_PORTAL_X + 6 &&
+        wx <= EXPRESSWAY_TUNNEL_EAST_END_X + tunPad &&
+        Math.abs(wz - EXPRESSWAY_TUNNEL_SOUTH_Z) < tunPad;
+      if (inEntryCorridor || inWestShaft || inEastSubRiverShaft || inNorthConnector || inSouthBankConnector) {
+        y = Math.max(y, 12.6);
+      }
       pos.setY(i, y - 0.35);
 
       // Elevation-based geological vertex colors (grass -> warm rock -> alpine slate -> sunlit snow peaks)
@@ -486,55 +650,60 @@ export function buildCityEnvironment(
     return mesh;
   };
 
-  // Dramatic North Himalayan Foothill Range (pulled cleanly behind north boundary z=-176)
-  root.add(buildMountainRange(760, 160, 72, 24, 0, -262, 114, 68, 0.8));
-  // West Ridge Range (pulled cleanly behind west boundary x=-196)
-  root.add(buildMountainRange(150, 440, 20, 48, -274, -20, 78, 58, 2.3));
-  // East Ridge Range (pulled cleanly behind east boundary x=+196)
-  root.add(buildMountainRange(150, 440, 20, 48, 274, -20, 76, 56, 4.1));
-  // Rolling Green South River Hills (pulled cleanly behind south boundary z=+216)
-  root.add(buildMountainRange(740, 126, 60, 18, 0, 284, 58, 999, 5.7));
+  root.add(buildMountainRange(1180, 190, 84, 24, 0, -384, 132, 76, 0.8));
+  root.add(buildMountainRange(180, 720, 22, 54, -412, 10, 88, 62, 2.3));
+  root.add(buildMountainRange(180, 720, 22, 54, 412, 10, 86, 60, 4.1));
+  root.add(buildMountainRange(1140, 160, 70, 18, 0, 404, 68, 999, 5.7));
 
-  // Low-cost Pine/Foothill Trees & Roadside Boulders framing outer valley highways & south bank
-  const pineTrunkGeo = new THREE.CylinderGeometry(0.22, 0.32, 2.4, 7);
-  const pineConeGeo1 = new THREE.ConeGeometry(2.2, 5.4, 7);
-  const pineConeGeo2 = new THREE.ConeGeometry(1.7, 4.6, 7);
-  const pineTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3828, roughness: 0.92 });
-  const pineFoliageMat = new THREE.MeshStandardMaterial({ color: 0x26482b, roughness: 0.86 });
-  const boulderMat = new THREE.MeshStandardMaterial({ color: 0x62666e, roughness: 0.92, flatShading: true });
-  const boulderGeo = new THREE.DodecahedronGeometry(1.4, 0);
+  // Sculpted Multi-Tier Foothill Pine Trees & Roadside Granite Boulders (single source of truth with collisions)
+  const pineRootGeo = new THREE.CylinderGeometry(0.28, 0.44, 0.85, 8);
+  const pineTrunkGeo = new THREE.CylinderGeometry(0.14, 0.3, 4.6, 8);
+  const pineTier1Geo = new THREE.ConeGeometry(2.5, 3.6, 9);
+  const pineTier2Geo = new THREE.ConeGeometry(2.0, 3.3, 9);
+  const pineTier3Geo = new THREE.ConeGeometry(1.38, 2.9, 8);
+  const pineTier4Geo = new THREE.ConeGeometry(0.76, 2.1, 7);
+  const pineTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.92, metalness: 0.02 });
+  const pineFoliageDark = new THREE.MeshStandardMaterial({ color: 0x1f4025, roughness: 0.88, metalness: 0.02 });
+  const pineFoliageMid = new THREE.MeshStandardMaterial({ color: 0x2d5a34, roughness: 0.84, metalness: 0.02 });
+  const boulderMat = new THREE.MeshStandardMaterial({ color: 0x676b73, roughness: 0.92, flatShading: true });
+  const boulderGeo = new THREE.DodecahedronGeometry(1.35, 1);
 
-  const treeCoords: [number, number, number][] = [
-    [-162, -162, 1.25], [-128, -162, 1.15], [-92, -162, 1.3], [-58, -160, 1.1],
-    [-10, -162, 1.35], [32, -162, 1.2], [74, -160, 1.3], [116, -162, 1.15],
-    [158, -162, 1.28], [-164, -110, 1.1], [-164, -66, 1.25], [-164, -12, 1.2],
-    [-164, 42, 1.15], [164, -112, 1.25], [164, -58, 1.1], [164, -8, 1.3],
-    [164, 48, 1.15], [-112, 178, 1.1], [-72, 178, 1.22], [-4, 178, 1.12],
-    [32, 178, 1.26], [108, 178, 1.18], [148, 178, 1.2], [-96, 208, 1.3],
-    [-38, 210, 1.18], [22, 208, 1.28], [84, 210, 1.22], [136, 208, 1.16],
-  ];
-  for (const [tx, tz, ts] of treeCoords) {
+  for (const [tx, tz, ts] of OUTER_PINE_TREES) {
     const tGroup = new THREE.Group();
+    const flare = new THREE.Mesh(pineRootGeo, pineTrunkMat);
+    flare.position.y = 0.38;
     const tr = new THREE.Mesh(pineTrunkGeo, pineTrunkMat);
-    tr.position.y = 1.2;
-    const c1 = new THREE.Mesh(pineConeGeo1, pineFoliageMat);
-    c1.position.y = 4.2;
-    const c2 = new THREE.Mesh(pineConeGeo2, pineFoliageMat);
-    c2.position.y = 6.9;
-    tGroup.add(tr, c1, c2);
+    tr.position.y = 2.3;
+    tr.castShadow = castShadows;
+    const c1 = new THREE.Mesh(pineTier1Geo, pineFoliageDark);
+    c1.position.y = 3.2;
+    c1.rotation.y = (tx * 0.43 + tz * 0.17) % Math.PI;
+    c1.castShadow = castShadows;
+    const c2 = new THREE.Mesh(pineTier2Geo, pineFoliageMid);
+    c2.position.y = 4.95;
+    c2.rotation.y = (tx * 0.21 + tz * 0.61) % Math.PI;
+    c2.castShadow = castShadows;
+    const c3 = new THREE.Mesh(pineTier3Geo, pineFoliageDark);
+    c3.position.y = 6.55;
+    c3.rotation.y = (tx * 0.55 - tz * 0.31) % Math.PI;
+    const c4 = new THREE.Mesh(pineTier4Geo, pineFoliageMid);
+    c4.position.y = 7.95;
+    tGroup.add(flare, tr, c1, c2, c3, c4);
     tGroup.scale.setScalar(ts);
-    tGroup.position.set(tx, tz >= RIVER_END_Z ? 0.25 : 0.05, tz);
+    const baseY = tz >= RIVER_END_Z ? 0.08 : groundHeightAt(tx, tz);
+    tGroup.position.set(tx, baseY, tz);
     root.add(tGroup);
+    solidHitMeshes.push(tr);
   }
-  const boulderSpots: [number, number, number][] = [
-    [-176, -158, 1.4], [-102, -168, 1.1], [54, -166, 1.5], [178, -154, 1.3],
-    [-174, 12, 1.2], [174, -22, 1.4], [-62, 206, 1.25], [118, 204, 1.35],
-  ];
-  for (const [bx, bz, bs] of boulderSpots) {
+  for (const [bx, bz, bs] of BOULDER_SPOTS) {
     const b = new THREE.Mesh(boulderGeo, boulderMat);
-    b.scale.set(bs * 1.3, bs * 0.75, bs);
-    b.position.set(bx, 0.45, bz);
+    b.scale.set(bs * 1.25, bs * 0.72, bs * 1.05);
+    const baseY = bz >= RIVER_END_Z ? 0.08 : groundHeightAt(bx, bz);
+    b.position.set(bx, baseY + bs * 0.36, bz);
+    b.rotation.set(0.15, (bx * 0.3 + bz * 0.2) % Math.PI, 0.08);
+    b.receiveShadow = true;
     root.add(b);
+    solidHitMeshes.push(b);
   }
 
   // 5. All 14 Photorealistic Architectural Buildings + Storefront Signs
@@ -544,98 +713,21 @@ export function buildCityEnvironment(
     solidHitMeshes.push(bGroup);
   }
 
-  // 6. Distant Atmospheric Skyline Towers (glazed aerial perspective + rooftop crowns)
-  const silhouetteMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd7e4,
-    map: textures.distantSkylineMap,
-    roughness: 0.58,
-    metalness: 0.28,
-  });
-  const skylineCapMat = new THREE.MeshStandardMaterial({
-    color: 0x8d9aa8,
-    roughness: 0.74,
-    metalness: 0.22,
-  });
-  const distantCoords: [number, number, number, number, number][] = [
-    [-124, -108, 22, 48, 20],
-    [-98, -122, 24, 58, 22],
-    [-48, -124, 24, 54, 22],
-    [0, -122, 26, 70, 24],
-    [48, -120, 24, 52, 22],
-    [98, -120, 24, 46, 22],
-    [124, -108, 22, 44, 22],
-    [-124, -48, 20, 38, 22],
-    [-124, 0, 22, 42, 22],
-    [-124, 48, 20, 32, 22],
-    [124, -48, 20, 44, 22],
-    [124, 0, 22, 50, 22],
-    [124, 48, 20, 34, 22],
-  ];
-  for (const [dx, dz, w, h, d] of distantCoords) {
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), silhouetteMat);
-    tower.position.set(dx, h * 0.5, dz);
-    root.add(tower);
-    if (h >= 44) {
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 3.6, d * 0.62), skylineCapMat);
-      cap.position.set(dx, h + 1.8, dz);
-      root.add(cap);
-    }
-    if (h >= 54) {
-      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.55, 11, 6), skylineCapMat);
-      spire.position.set(dx, h + 8.5, dz);
-      root.add(spire);
-    }
-  }
+  // 6. Removed obsolete pre-expansion uncollided distant skyline boxes that blocked Expressway NH-31 & West/East roads.
+  // The expanded map now features 37 real, fully collided CITY_BUILDINGS extending across all outer districts.
 
-  // 7. Realistic Coastal Palm Trees lining boulevards, plaza, and oceanfront boardwalk
-  const palmSpots: [number, number, number][] = [
-    [-14.5, 14.5, 1.15],
-    [14.5, 14.5, 1.12],
-    [-14.5, -14.5, 1.1],
-    [14.5, -14.5, 1.18],
-    [-14.5, 33.5, 1.05],
-    [14.5, 33.5, 1.08],
-    [-80, 84, 1.2],
-    [-58, 84, 1.12],
-    [-36, 84, 1.18],
-    [-14, 84, 1.1],
-    [8, 84, 1.22],
-    [30, 84, 1.14],
-    [52, 84, 1.16],
-    [74, 84, 1.1],
-    [-33.5, -33.5, 1.05],
-    [-33.5, 14.5, 1.12],
-    [33.5, -33.5, 1.08],
-    [33.5, 14.5, 1.14],
-    [-33.5, 62.5, 1.0],
-    [33.5, 62.5, 1.06],
-    [-82, -24, 1.1],
-    [-82, 24, 1.05],
-    [82, -24, 1.12],
-    [82, 24, 1.08],
-  ];
-  for (const [px, pz, sc] of palmSpots) {
+  // 7. Realistic Coastal Palm Trees lining boulevards, plaza, and oceanfront boardwalk (synced with SOLID_PROP_CIRCLES)
+  for (const [px, pz, sc] of PALM_TREE_SPOTS) {
     const palm = createPalmTreeGroup(sc, textures.palmBarkMap, textures.palmFrondMap);
-    palm.position.set(px, SIDEWALK_Y, pz);
+    // Ground palms accurately on south bank (0.08), boardwalk (0.24), or downtown sidewalk (SIDEWALK_Y)
+    const groundY = pz >= RIVER_END_Z ? 0.08 : pz >= BOARDWALK_START_Z ? 0.24 : SIDEWALK_Y;
+    palm.position.set(px, groundY, pz);
     palm.rotation.y = (px * 0.37 + pz * 0.21) % (Math.PI * 2);
     root.add(palm);
   }
 
-  // 8. Street Lamps along main Sunset Boulevard & Central Avenue
-  const lampSpots: [number, number, number][] = [
-    [-15.8, 31.2, Math.PI / 2],
-    [15.8, 31.2, Math.PI / 2],
-    [-15.8, 16.8, -Math.PI / 2],
-    [15.8, 16.8, -Math.PI / 2],
-    [-32.2, 31.2, Math.PI / 2],
-    [32.2, 31.2, Math.PI / 2],
-    [-15.8, -16.8, Math.PI / 2],
-    [15.8, -16.8, Math.PI / 2],
-    [-32.2, 79.2, Math.PI / 2],
-    [0, 79.2, Math.PI / 2],
-    [32.2, 79.2, Math.PI / 2],
-  ];
-  for (const [lx, lz, rot] of lampSpots) {
+  // 8. Street Lamps along main Sunset Boulevard & Central Avenue (synced with SOLID_PROP_CIRCLES)
+  for (const [lx, lz, rot] of STREET_LAMP_SPOTS) {
     const lamp = createStreetLampGroup();
     lamp.position.set(lx, SIDEWALK_Y, lz);
     lamp.rotation.y = rot;
@@ -895,8 +987,10 @@ export function buildCityEnvironment(
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
     const isEW = Math.abs(dx) >= Math.abs(dz);
-    const tex = hazardBaseTex.clone();
-    tex.needsUpdate = true;
+    const tex = new THREE.CanvasTexture(hazardBaseTex.image as HTMLCanvasElement);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.repeat.set(Math.max(1, len / 6.5), 1);
 
     const wallMat = new THREE.MeshStandardMaterial({
@@ -955,66 +1049,17 @@ export function buildCityEnvironment(
     }
   };
 
-  // North boundary (z = -176, faces south +Z -> rotY = 0)
-  addBoundarySegment(
-    MAP_BOUND_MIN_X,
-    MAP_BOUND_MIN_Z,
-    MAP_BOUND_MAX_X,
-    MAP_BOUND_MIN_Z,
-    0,
-    0,
-    [-144, -108, -72, -24, 0, 24, 72, 108, 144],
-  );
-  // South boundary (z = 216, faces north -Z -> rotY = Math.PI)
-  addBoundarySegment(
-    MAP_BOUND_MIN_X,
-    MAP_BOUND_MAX_Z,
-    MAP_BOUND_MAX_X,
-    MAP_BOUND_MAX_Z,
-    0.08,
-    Math.PI,
-    [-144, -96, -24, 24, 72, 144],
-  );
-  // West boundary north of river & south bank (x = -196, faces east +X -> rotY = Math.PI / 2)
-  addBoundarySegment(
-    MAP_BOUND_MIN_X,
-    MAP_BOUND_MIN_Z,
-    MAP_BOUND_MIN_X,
-    OCEAN_START_Z,
-    0,
-    Math.PI / 2,
-    [-144, -72, -24, 24, 72],
-  );
-  addBoundarySegment(
-    MAP_BOUND_MIN_X,
-    RIVER_END_Z,
-    MAP_BOUND_MIN_X,
-    MAP_BOUND_MAX_Z,
-    0.08,
-    Math.PI / 2,
-    [192],
-  );
-  // East boundary north of river & south bank (x = 196, faces west -X -> rotY = -Math.PI / 2)
-  addBoundarySegment(
-    MAP_BOUND_MAX_X,
-    MAP_BOUND_MIN_Z,
-    MAP_BOUND_MAX_X,
-    OCEAN_START_Z,
-    0,
-    -Math.PI / 2,
-    [-144, -72, -24, 24, 72],
-  );
-  addBoundarySegment(
-    MAP_BOUND_MAX_X,
-    RIVER_END_Z,
-    MAP_BOUND_MAX_X,
-    MAP_BOUND_MAX_Z,
-    0.08,
-    -Math.PI / 2,
-    [192],
-  );
+  addBoundarySegment(MAP_BOUND_MIN_X, MAP_BOUND_MIN_Z, MAP_BOUND_MAX_X, MAP_BOUND_MIN_Z, 0, 0, [-240, -168, -96, -24, 48, 120, 192, 260]);
+  addBoundarySegment(MAP_BOUND_MIN_X, MAP_BOUND_MAX_Z, MAP_BOUND_MAX_X, MAP_BOUND_MAX_Z, 0.08, Math.PI, [-240, -156, -72, 12, 96, 180, 260]);
+  // Leave clean wide open portals across Expressway NH-31 Underground Tunnels on West & East boundaries
+  addBoundarySegment(MAP_BOUND_MIN_X, MAP_BOUND_MIN_Z, MAP_BOUND_MIN_X, EXPRESSWAY_Z - 12.5, 0, Math.PI / 2, [-240, -190]);
+  addBoundarySegment(MAP_BOUND_MIN_X, EXPRESSWAY_Z + 12.5, MAP_BOUND_MIN_X, OCEAN_START_Z, 0, Math.PI / 2, [-64, 8, 72]);
+  addBoundarySegment(MAP_BOUND_MIN_X, RIVER_END_Z, MAP_BOUND_MIN_X, MAP_BOUND_MAX_Z, 0.08, Math.PI / 2, [196, 264]);
+  addBoundarySegment(MAP_BOUND_MAX_X, MAP_BOUND_MIN_Z, MAP_BOUND_MAX_X, EXPRESSWAY_Z - 12.5, 0, -Math.PI / 2, [-240, -190]);
+  addBoundarySegment(MAP_BOUND_MAX_X, EXPRESSWAY_Z + 12.5, MAP_BOUND_MAX_X, OCEAN_START_Z, 0, -Math.PI / 2, [-64, 8, 72]);
+  addBoundarySegment(MAP_BOUND_MAX_X, RIVER_END_Z, MAP_BOUND_MAX_X, SOUTH_BANK_ROAD_Z - 12.5, 0.08, -Math.PI / 2, []);
+  addBoundarySegment(MAP_BOUND_MAX_X, SOUTH_BANK_ROAD_Z + 12.5, MAP_BOUND_MAX_X, MAP_BOUND_MAX_Z, 0.08, -Math.PI / 2, [264]);
 
-  // Corner steel cap pillars sealing all four boundary intersections cleanly
   const cornerSpots: [number, number, number][] = [
     [MAP_BOUND_MIN_X, 0, MAP_BOUND_MIN_Z],
     [MAP_BOUND_MAX_X, 0, MAP_BOUND_MIN_Z],
@@ -1027,8 +1072,8 @@ export function buildCityEnvironment(
     root.add(cap);
   }
 
-  // Prevent unused roadSpan lint warning while keeping clear road geometry bounds
+  const landmarks = buildWorldLandmarks(root, textures, solidHitMeshes);
   void roadSpan;
 
-  return { root, trafficLightRigs, oceanMesh, solidHitMeshes };
+  return { root, trafficLightRigs, oceanMesh, solidHitMeshes, landmarks };
 }

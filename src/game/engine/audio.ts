@@ -247,6 +247,59 @@ export class SoundEngine {
     this.playTone(isKill ? 980 : 720, isKill ? 0.1 : 0.045, 'triangle', isKill ? 0.24 : 0.16);
   }
 
+  public playPunchSwing(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(620, t);
+    bp.frequency.exponentialRampToValueAtTime(220, t + 0.12);
+    bp.Q.value = 1.6;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.18, t + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(t);
+    src.stop(t + 0.14);
+  }
+
+  public playPunchHit(heavy = false): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+    // Low body thud
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(heavy ? 125 : 155, t);
+    osc.frequency.exponentialRampToValueAtTime(38, t + (heavy ? 0.14 : 0.09));
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(heavy ? 0.52 : 0.36, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + (heavy ? 0.16 : 0.11));
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.18);
+
+    // Crisp slap transient
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = heavy ? 1200 : 900;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(heavy ? 0.34 : 0.22, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+    src.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.masterGain);
+    src.start(t);
+    src.stop(t + 0.085);
+  }
+
   public playCarDoor(): void {
     this.playTone(125, 0.09, 'sawtooth', 0.24);
   }

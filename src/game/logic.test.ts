@@ -16,7 +16,11 @@ import {
 } from './vehiclePhysics';
 import { WeaponSystem, HealthComponent, WEAPON_SPECS } from './weapons';
 import {
+  BUILDING_PODIUM_PAD,
+  BOULDER_SPOTS,
   CITY_BUILDINGS,
+  OUTER_PINE_TREES,
+  PALM_TREE_SPOTS,
   createTrafficLightController,
   stepTrafficLights,
   getLightColorForAxis,
@@ -186,10 +190,24 @@ test('CityLayout traffic lights cycle cleanly, buildings block LOS, and plaza pr
   assert.equal(getLightColorForAxis(tl.phase, 'ns'), 'red');
   assert.equal(getLightColorForAxis(tl.phase, 'ew'), 'green');
 
-  // Building collision pushes actor out of Sunset Spire
+  // Building collision pushes actor out of Sunset Spire podium outer edge (+BUILDING_PODIUM_PAD/2)
   const spire = CITY_BUILDINGS[0];
   const pushed = resolveCircleBuildings(spire.x, spire.z, 0.5);
   assert.equal(pushed.hit, true);
+  const podiumEdgeHit = resolveCircleBuildings(
+    spire.x + spire.width * 0.5 + BUILDING_PODIUM_PAD * 0.5 + 0.1,
+    spire.z,
+    0.5,
+  );
+  assert.equal(podiumEdgeHit.hit, true, 'actor touching outer podium/glass should be pushed out');
+
+  // Outer pine trees, roadside boulders, and palm tree trunks are all solid obstacles
+  const [pineX, pineZ] = OUTER_PINE_TREES[0];
+  assert.equal(resolveCircleBuildings(pineX + 0.2, pineZ, 0.5).hit, true, 'outer pine tree should collide');
+  const [boulderX, boulderZ] = BOULDER_SPOTS[0];
+  assert.equal(resolveCircleBuildings(boulderX + 0.3, boulderZ, 0.5).hit, true, 'roadside boulder should collide');
+  const [palmX, palmZ] = PALM_TREE_SPOTS[6]; // boardwalk palm
+  assert.equal(resolveCircleBuildings(palmX + 0.15, palmZ, 0.5).hit, true, 'palm trunk should collide');
 
   // Plaza reflecting pool prop is solid
   const poolHit = resolveCircleBuildings(0, 9.2, 0.5);
@@ -201,4 +219,40 @@ test('CityLayout traffic lights cycle cleanly, buildings block LOS, and plaza pr
 
   // Sidewalk loops exist for all 9 blocks
   assert.equal(SIDEWALK_LOOPS.length, 9);
+});
+
+test('WeaponSystem unarmed punch combo alternates hands, escalates finisher damage, and respects cooldown', () => {
+  const weapons = new WeaponSystem();
+  // While holding gun, default tryPunch() is blocked unless quick-melee allowWhenArmed=true
+  assert.equal(weapons.tryPunch(false).punched, false);
+  const quick = weapons.tryPunch(true);
+  assert.equal(quick.punched, true);
+  assert.equal(quick.hand, 'left');
+  assert.equal(quick.comboStep, 0);
+
+  // Holstered 3-hit combo: jab (left) -> cross (right) -> heavy hook (right)
+  weapons.reset();
+  weapons.setHolstered(true);
+  const p1 = weapons.tryPunch(false);
+  assert.equal(p1.punched, true);
+  assert.equal(p1.hand, 'left');
+  // Immediate re-trigger blocked by cooldown
+  assert.equal(weapons.tryPunch(false).punched, false);
+
+  weapons.update(0.35);
+  const p2 = weapons.tryPunch(false);
+  assert.equal(p2.punched, true);
+  assert.equal(p2.hand, 'right');
+  assert.ok(p2.damage >= p1.damage);
+
+  weapons.update(0.35);
+  const p3 = weapons.tryPunch(false);
+  assert.equal(p3.punched, true);
+  assert.equal(p3.comboStep, 2);
+  assert.ok(p3.damage > p2.damage, 'heavy hook finisher should deal highest damage');
+  assert.ok(p3.knockback > p2.knockback, 'heavy hook finisher should have strongest knockback');
+
+  // Waiting past combo window resets combo index back to 0
+  weapons.update(1.5);
+  assert.equal(weapons.punchComboIndex, 0);
 });

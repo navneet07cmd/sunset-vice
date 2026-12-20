@@ -297,6 +297,7 @@ export default function App() {
           onResume={handleResume}
           onRestart={handleRestart}
           onTitle={handleTitle}
+          onFastTravel={(id) => worldRef.current?.travelToDistrict(id)}
         />
       )}
 

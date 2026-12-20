@@ -56,9 +56,20 @@ export interface BuildingDef {
 export interface MinimapBlip {
   x: number;
   z: number;
-  kind: 'vehicle' | 'police' | 'ped' | 'hero_car' | 'mission_waypoint' | 'mission_target';
+  kind:
+    | 'vehicle'
+    | 'police'
+    | 'ped'
+    | 'hero_car'
+    | 'mission_waypoint'
+    | 'mission_target'
+    | 'train'
+    | 'aircraft'
+    | 'boat'
+    | 'landmark';
   yaw?: number;
   alert?: boolean;
+  label?: string;
 }
 
 export interface WeaponSpec {

@@ -13,18 +13,52 @@ import {
   type ObstacleBoxCandidate,
 } from '../cityAiSystems';
 import {
+  AIRPORT_RUNWAY_MAX_X,
+  AIRPORT_RUNWAY_MIN_X,
+  AIRPORT_RUNWAY_Z,
+  AIRPORT_TERMINAL_POS,
   CITY_BUILDINGS,
+  DIGHA_AIIMS_ELEVATED_Z_MAX,
+  DIGHA_AIIMS_ELEVATED_Z_MIN,
+  EXPRESSWAY_Z,
   INTERSECTIONS,
   JP_GANGA_ROAD_SPLINES,
+  MARKET_CENTER,
+  MARKET_PED_LOOPS,
+  MARKET_STALLS,
+  OCEAN_START_Z,
+  RAIL_CROSSING_XS,
+  RAILWAY_Z,
+  RIVER_END_Z,
   SIDEWALK_LOOPS,
+  STATION_X,
   TRAFFIC_LIGHT_TRIGGER_BOXES,
+  WORLD_DISTRICTS,
   createTrafficLightController,
   getLightColorForAxis,
   groundHeightAt,
   hasLineOfSight,
+  isInsideTunnel,
   resolveCircleBuildings,
   stepTrafficLights,
 } from '../cityLayout';
+import {
+  MARKET_ITEM_EFFECTS,
+  TRAIN_HALF_LENGTH,
+  TRAIN_HALF_WIDTH,
+  computeCrossingGateClosure,
+  createAircraftState,
+  createRiverBoats,
+  createTrainState,
+  findNearestInteractiveMarketStall,
+  stepAircraftState,
+  stepRiverBoats,
+  stepTrainState,
+  type AircraftState,
+  type RiverBoatState,
+  type TrainState,
+} from '../worldSystems';
+import type { WorldLandmarkArtifacts } from './worldAssets';
 import type {
   GamePhase,
   GamePlayMode,
@@ -50,7 +84,14 @@ import {
   type VehicleSpec,
 } from '../vehiclePhysics';
 import { WantedManager, isPositionOutOfCameraView } from '../wantedManager';
-import { HealthComponent, MUZZLE_LOCAL_OFFSETS, WEAPON_ORDER, WeaponSystem } from '../weapons';
+import {
+  HealthComponent,
+  MELEE_PUNCH_MIN_DOT,
+  MELEE_PUNCH_RANGE,
+  MUZZLE_LOCAL_OFFSETS,
+  WEAPON_ORDER,
+  WeaponSystem,
+} from '../weapons';
 import {
   clearMobileEdgeTriggers,
   createEmptyMobileInput,
@@ -71,6 +112,7 @@ import {
   CROWD_CHARACTERS,
   DIALOGUE_MAX_HEAR_DIST,
   HERO_CHARACTER,
+  MARKET_CHARACTERS,
   computeDialogueVolume,
   findNearestTalkableNpc,
   pickBestSystemVoice,
@@ -140,6 +182,7 @@ interface PedestrianEntity {
   speed: number;
   walkPhase: number;
   loopIdx: number;
+  customLoop?: { x: number; z: number }[];
   targetX: number;
   targetZ: number;
   idleTimer: number;
@@ -253,6 +296,14 @@ export class SunsetViceWorld {
   private trafficLights = createTrafficLightController();
   private trafficLightRigs: TrafficLightRig[] = [];
   private oceanMesh!: THREE.Mesh;
+  private landmarks!: WorldLandmarkArtifacts;
+  private trainState: TrainState = createTrainState(RAILWAY_Z, -165);
+  private aircraftStates: AircraftState[] = [
+    createAircraftState('patna_jet_1', AIRPORT_RUNWAY_Z, 'taxi', 1.2),
+    createAircraftState('patna_jet_2', AIRPORT_RUNWAY_Z, 'cruise_orbit', 6.0),
+  ];
+  private riverBoats: RiverBoatState[] = createRiverBoats(OCEAN_START_Z, RIVER_END_Z);
+  private worldAnimClock = 0;
   private solidHitMeshes: THREE.Object3D[] = [];
   private raycaster = new THREE.Raycaster();
   private muzzlePointLight: THREE.PointLight;
@@ -307,6 +358,7 @@ export class SunsetViceWorld {
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
   private vehicleInteractCooldown = 0;
+  private speedBoostTimer = 0;
   private footstepTimer = 0;
   private currentVehicle: VehicleEntity | null = null;
   private activeDialogue: DialogueHudState | null = null;
@@ -407,7 +459,7 @@ export class SunsetViceWorld {
     this.scene.environment = this.bakeOutdoorSkyEnvironment(sunVec);
 
     // 3. Camera
-    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.15, 1100);
+    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.15, 1500);
 
     // 4. Natural Real-World Coastal Daylight Lighting Rig
     this.hemiLight = new THREE.HemisphereLight(0xaad4f5, 0x6b645c, 1.0);
@@ -483,6 +535,7 @@ export class SunsetViceWorld {
     this.scene.add(city.root);
     this.trafficLightRigs = city.trafficLightRigs;
     this.oceanMesh = city.oceanMesh;
+    this.landmarks = city.landmarks;
     this.solidHitMeshes = city.solidHitMeshes;
 
     this.particles = new ParticlePool();
@@ -622,12 +675,15 @@ export class SunsetViceWorld {
     this.rimLight.color.setHex(w.hemiSkyColor);
     this.rimLight.intensity = Math.max(0.08, w.sunIntensity * 0.17);
 
-    // Update falling rain streaks following the player camera
+    // Update falling rain streaks following the player camera (completely suppressed inside underground tunnels!)
+    const inTunnel =
+      isInsideTunnel(this.playerX, this.playerZ, 0.25) ||
+      isInsideTunnel(this.camera.position.x, this.camera.position.z, 0.25);
     if (this.rainLines && this.rainPositions) {
-      const active = w.rainIntensity > 0.04;
+      const active = w.rainIntensity > 0.04 && !inTunnel;
       this.rainLines.visible = active;
       const mat = this.rainLines.material as THREE.LineBasicMaterial;
-      mat.opacity = w.rainIntensity * 0.62;
+      mat.opacity = active ? w.rainIntensity * 0.62 : 0;
       if (active && dt > 0) {
         const fallSpeed = 28 * dt;
         const windX = -3.8 * dt;
@@ -642,11 +698,22 @@ export class SunsetViceWorld {
           pos[base + 3] += windX;
           pos[base + 4] -= fallSpeed;
           pos[base + 5] += windZ;
-          if (pos[base + 1] < 0) {
-            const len = pos[base + 1] - pos[base + 4];
-            const rx = (Math.random() - 0.5) * 62;
-            const ry = 22 + Math.random() * 8;
-            const rz = (Math.random() - 0.5) * 62;
+          const dropWorldX = this.playerX + pos[base];
+          const dropWorldZ = this.playerZ + pos[base + 2];
+          const dropInsideTunnel = isInsideTunnel(dropWorldX, dropWorldZ, 0.4);
+          if (pos[base + 1] < 0 || dropInsideTunnel) {
+            const len = 0.7 + Math.random() * 0.55;
+            let rx = (Math.random() - 0.5) * 62;
+            let rz = (Math.random() - 0.5) * 62;
+            let ry = 22 + Math.random() * 8;
+            if (isInsideTunnel(this.playerX + rx, this.playerZ + rz, 0.6)) {
+              // Retry once, otherwise park below ground plane until player moves away from portal
+              rx = (Math.random() - 0.5) * 62;
+              rz = (Math.random() - 0.5) * 62;
+              if (isInsideTunnel(this.playerX + rx, this.playerZ + rz, 0.6)) {
+                ry = -12;
+              }
+            }
             pos[base] = rx;
             pos[base + 1] = ry;
             pos[base + 2] = rz;
@@ -845,7 +912,7 @@ export class SunsetViceWorld {
     this.spawnVehicle('sports', 0xc89b3c, -6.8, 29.4, -Math.PI / 2, false, false); // Metallic Gold Datsun 240K GT
     this.spawnVehicle('muscle', 0x254b6e, 16.5, 13.5, Math.PI, false, false); // Metallic Deep Cobalt Sabre Turbo
 
-    // 2. 10 Closed-Loop Spline AI Traffic Vehicles across JP Ganga Path & Patna corridors
+    // 2. 18 Closed-Loop Spline AI Traffic Vehicles (including dense Patna Bazaar rush & Expressway tunnel traffic!)
     const splineSeeds: [number, number, 'sedan' | 'muscle' | 'sports'][] = [
       [0, 0.06, 'sedan'],
       [0, 0.28, 'muscle'],
@@ -857,6 +924,24 @@ export class SunsetViceWorld {
       [2, 0.25, 'sedan'],
       [2, 0.68, 'sports'],
       [3, 0.35, 'muscle'],
+      // Patna Bazaar eastbound & westbound z=-24 rush-hour traffic
+      [6, 0.06, 'sedan'],
+      [6, 0.22, 'sports'],
+      [6, 0.42, 'muscle'],
+      [7, 0.08, 'sedan'],
+      [7, 0.26, 'muscle'],
+      [7, 0.52, 'sedan'],
+      // Expressway NH-31 West Underground Tunnel shuttle traffic
+      [8, 0.16, 'sports'],
+      [8, 0.58, 'muscle'],
+      // East Sub-River Tunnel <-> South Bank Airport Road Loop traffic (outside Airport boundary)
+      [9, 0.22, 'sedan'],
+      [9, 0.68, 'sports'],
+      // Gandhi Maidan & Jagdeo Path roundabout cruising traffic
+      [10, 0.15, 'sedan'],
+      [10, 0.65, 'muscle'],
+      [11, 0.25, 'sports'],
+      [11, 0.75, 'sedan'],
     ];
 
     splineSeeds.forEach(([splineIdx, frac, variant], idx) => {
@@ -944,6 +1029,60 @@ export class SunsetViceWorld {
         lineIndex: 0,
         talkTimer: 0,
         talkPhase: i * 0.9,
+        bumpCooldown: 0,
+      });
+    }
+
+    // 4. 12 Unique Patna Bazaar Market Characters (vendors, shoppers & brisk rush-hour commuters!)
+    for (let i = 0; i < MARKET_CHARACTERS.length; i++) {
+      const archetype = MARKET_CHARACTERS[i];
+      const loop = MARKET_PED_LOOPS[i % MARKET_PED_LOOPS.length];
+      const nodeIdx = i % loop.length;
+      const nextNode = loop[(nodeIdx + 1) % loop.length];
+      const frac = 0.12 + ((i * 0.29) % 0.76);
+      const px = loop[nodeIdx].x + (nextNode.x - loop[nodeIdx].x) * frac;
+      const pz = loop[nodeIdx].z + (nextNode.z - loop[nodeIdx].z) * frac;
+      const isRusher = i % 2 === 1;
+      const goal = pickRandomReachableSidewalkPoint(px, pz, loop, 24.0);
+      const rig = createHumanoidRig(
+        'civilian',
+        {
+          jacket: archetype.appearance.topColor,
+          pants: archetype.appearance.bottomColor,
+          skin: archetype.appearance.skin,
+          hair: archetype.appearance.hair,
+          accent: archetype.appearance.accentColor,
+        },
+        this.textures.contactShadowMap,
+        !this.isSoftwareGl,
+        archetype.appearance,
+      );
+      rig.group.position.set(px, groundHeightAt(px, pz), pz);
+      this.scene.add(rig.group);
+      this.pedestrians.push({
+        id: `mkt_ped_${++this.entityCounter}`,
+        archetype,
+        rig,
+        health: new HealthComponent(55, 0),
+        state: 'wander',
+        x: px,
+        z: pz,
+        yaw: Math.atan2(-(goal.x - px), -(goal.z - pz)),
+        speed: isRusher ? 2.85 + (i % 3) * 0.35 : 1.6 + (i % 3) * 0.22,
+        walkPhase: i * 1.4,
+        loopIdx: 0,
+        customLoop: loop,
+        targetX: goal.x,
+        targetZ: goal.z,
+        idleTimer: 0,
+        fleeTimer: 0,
+        fleeOriginX: 0,
+        fleeOriginZ: 0,
+        respawnTimer: 0,
+        pooledCulled: false,
+        lineIndex: 0,
+        talkTimer: 0,
+        talkPhase: i * 0.7,
         bumpCooldown: 0,
       });
     }
@@ -1112,6 +1251,32 @@ export class SunsetViceWorld {
     this.exitPointerLockSafe();
     this.sound.silenceLoops();
     this.setPhase('paused');
+  }
+
+  public travelToDistrict(id: string): void {
+    const dest = WORLD_DISTRICTS.find((d) => d.id === id);
+    if (!dest) return;
+    if (this.playerMode === 'driving' && this.currentVehicle) {
+      this.currentVehicle.body.x = dest.x;
+      this.currentVehicle.body.z = dest.z;
+      this.currentVehicle.body.yaw = dest.yaw;
+      this.currentVehicle.body.forwardSpeed = 0;
+    }
+    this.playerX = dest.x;
+    this.playerZ = dest.z;
+    this.playerY = groundHeightAt(dest.x, dest.z);
+    this.playerYaw = dest.yaw;
+    this.camYaw = dest.yaw;
+    this.camPitch = 0.22;
+    const bx = Math.sin(dest.yaw);
+    const bz = Math.cos(dest.yaw);
+    this.camCurrentPos.set(dest.x + bx * 8.5, this.playerY + 4.4, dest.z + bz * 8.5);
+    this.camCurrentLook.set(dest.x - bx * 18, this.playerY + 2.2, dest.z - bz * 18);
+    if (this.phase === 'paused') {
+      this.resumeGame();
+    } else {
+      this.emitHudSnapshot();
+    }
   }
 
   public resumeGame(): void {
@@ -1568,9 +1733,10 @@ export class SunsetViceWorld {
   };
 
   private stepFrame(dt: number): void {
-    // Ocean wave UV shimmer
-    this.textures.waterMap.offset.x = (this.textures.waterMap.offset.x + dt * 0.025) % 1;
-    this.textures.waterMap.offset.y = (this.textures.waterMap.offset.y + dt * 0.014) % 1;
+    this.worldAnimClock += dt;
+    this.textures.waterMap.offset.x = (this.textures.waterMap.offset.x + dt * 0.032) % 1;
+    this.textures.waterMap.offset.y = (this.textures.waterMap.offset.y + dt * 0.015) % 1;
+    this.updateDynamicWorldSystems(dt);
 
     if (this.phase === 'title') {
       this.updateTrafficLights(dt);
@@ -1719,6 +1885,7 @@ export class SunsetViceWorld {
     // Continuous Web Audio loops (engine, tire screech, siren, radio, monsoon rain)
     const drvSpeed = this.currentVehicle ? this.currentVehicle.body.forwardSpeed : 0;
     const drvDrift = this.currentVehicle ? this.currentVehicle.body.isDrifting : false;
+    const inTunnelForAudio = isInsideTunnel(this.playerX, this.playerZ, 0.25);
     this.sound.updateContinuous(
       dt,
       this.playerMode === 'driving',
@@ -1726,7 +1893,7 @@ export class SunsetViceWorld {
       drvDrift,
       this.wanted.stars,
       this.phase === 'playing',
-      this.currentWeather.rainIntensity,
+      inTunnelForAudio ? 0 : this.currentWeather.rainIntensity,
     );
 
     // Throttle React HUD updates to ~12 Hz (never 60 Hz!)
@@ -1762,7 +1929,9 @@ export class SunsetViceWorld {
         this.mobileInput.sprinting) &&
       !this.isAiming &&
       rawLen > 0.1;
-    const maxSpeed = (this.isAiming ? 3.8 : sprinting ? 10.4 : 6.2) * inputScale;
+    if (this.speedBoostTimer > 0) this.speedBoostTimer = Math.max(0, this.speedBoostTimer - dt);
+    const boostMult = this.speedBoostTimer > 0 ? 1.32 : 1;
+    const maxSpeed = (this.isAiming ? 3.8 : sprinting ? 10.4 : 6.2) * boostMult * inputScale;
 
     if (rawLen > 0.05) {
       moveForward /= rawLen;
@@ -1973,8 +2142,9 @@ export class SunsetViceWorld {
       }
       const dist = 8.4;
       const height = 3.2;
+      const groundY = groundHeightAt(vb.x, vb.z);
       targetX = vb.x;
-      targetY = 1.45;
+      targetY = groundY + 1.45;
       targetZ = vb.z;
       desiredPosX = targetX + Math.sin(this.camYaw) * dist;
       desiredPosY = targetY + height;
@@ -2187,7 +2357,40 @@ export class SunsetViceWorld {
   private handleVehicleInteract(): void {
     if (this.playerMode === 'on_foot') {
       const target = this.findNearestEnterableVehicle();
-      if (!target) return;
+      if (!target) {
+        const stall = findNearestInteractiveMarketStall(MARKET_STALLS, this.playerX, this.playerZ, 5.6);
+        if (stall) {
+          const eff = MARKET_ITEM_EFFECTS[stall.goods];
+          let used = false;
+          if (eff.hp > 0 && this.playerHealth.hp < this.playerHealth.maxHp) {
+            this.playerHealth.hp = Math.min(this.playerHealth.maxHp, this.playerHealth.hp + eff.hp);
+            used = true;
+          }
+          if (eff.armor > 0 && this.playerHealth.armor < this.playerHealth.maxArmor) {
+            this.playerHealth.armor = Math.min(this.playerHealth.maxArmor, this.playerHealth.armor + eff.armor);
+            used = true;
+          }
+          if (eff.ammoRefillFraction > 0) {
+            this.weapons.refillReserveAmmo(eff.ammoRefillFraction);
+            used = true;
+          }
+          if (eff.speedBoostSec > 0) {
+            this.speedBoostTimer = Math.max(this.speedBoostTimer, eff.speedBoostSec);
+            used = true;
+          }
+          if (eff.score > 0) {
+            this.addScore(eff.score);
+            used = true;
+          }
+          if (used) {
+            this.particles.spawnBurst(this.playerX, this.playerY + 1.4, this.playerZ, 12, eff.burstColor, 3.8, 0.55, 0.65, -1.2);
+            this.sound.playDispatchChirp();
+            this.vehicleInteractCooldown = 0.45;
+            this.emitHudSnapshot();
+          }
+        }
+        return;
+      }
 
       const wasStolenFromTraffic = target.isAiTraffic || target.isPoliceCruiser;
       if (target.hasDriver) {
@@ -2376,8 +2579,18 @@ export class SunsetViceWorld {
   }
 
   private syncVehicleMesh(v: VehicleEntity, dt: number): void {
-    v.rig.group.position.set(v.body.x, groundHeightAt(v.body.x, v.body.z), v.body.z);
+    const fwdX = -Math.sin(v.body.yaw);
+    const fwdZ = -Math.cos(v.body.yaw);
+    const halfWB = 1.55;
+    const frontY = groundHeightAt(v.body.x + fwdX * halfWB, v.body.z + fwdZ * halfWB);
+    const rearY = groundHeightAt(v.body.x - fwdX * halfWB, v.body.z - fwdZ * halfWB);
+    const centerY = Math.max(groundHeightAt(v.body.x, v.body.z), (frontY + rearY) * 0.5);
+    const targetPitch = Math.atan2(frontY - rearY, halfWB * 2);
+
+    v.rig.group.position.set(v.body.x, centerY, v.body.z);
+    v.rig.group.rotation.order = 'YXZ';
     v.rig.group.rotation.y = v.body.yaw;
+    v.rig.group.rotation.x = THREE.MathUtils.damp(v.rig.group.rotation.x, targetPitch, 14, dt);
 
     // Subtle body roll into drift/turns
     const targetRoll = THREE.MathUtils.clamp(v.body.lateralSpeed * 0.025, -0.11, 0.11);
@@ -2420,13 +2633,25 @@ export class SunsetViceWorld {
     const spec = this.weapons.getSpec();
     const keyFire = this.keysHeld.has('KeyJ');
     const keyFireJust = this.keysJustPressed.has('KeyJ');
+    const quickPunchJust = this.keysJustPressed.has('KeyV');
+
+    // Quick unarmed melee punch via [V] works even if holding a gun
+    if (quickPunchJust) {
+      this.performPunchAttack(true);
+      return;
+    }
+
     const wantsFire = spec.automatic
       ? this.mouseLeftHeld || keyFire || this.mobileInput.fireHeld
       : this.mouseLeftJustPressed || keyFireJust || this.mobileInput.fireJustPressed;
 
     if (!wantsFire) return;
 
-    if (this.weapons.holstered) return;
+    // When Free-Hand / Holstered, attack throws a 3-hit boxing punch combo (jab -> cross -> heavy hook)!
+    if (this.weapons.holstered) {
+      this.performPunchAttack(false);
+      return;
+    }
 
     const shot = this.weapons.tryFire(this.isAiming);
     if (!shot.fired) {
@@ -2559,6 +2784,138 @@ export class SunsetViceWorld {
     } else {
       _rayDir.copy(this.raycaster.ray.direction).multiplyScalar(42).add(_rayOrigin);
       this.particles.spawnTracer(_rayOrigin.x, _rayOrigin.y, _rayOrigin.z, _rayDir.x, _rayDir.y, _rayDir.z);
+    }
+
+    this.emitHudSnapshot();
+  }
+
+  private performPunchAttack(allowWhenArmed: boolean): void {
+    const punch = this.weapons.tryPunch(allowWhenArmed);
+    if (!punch.punched) return;
+
+    const isHeavy = punch.comboStep === 2;
+    this.playerYaw = this.camYaw;
+    const fwdX = -Math.sin(this.playerYaw);
+    const fwdZ = -Math.cos(this.playerYaw);
+
+    // Trigger articulated punch combo pose on hero rig
+    this.playerRig.punchTimer = punch.duration;
+    this.playerRig.punchDuration = punch.duration;
+    this.playerRig.punchHand = punch.hand;
+    this.playerRig.punchCombo = punch.comboStep;
+    this.sound.playPunchSwing();
+
+    // Crisp forward lunge step (solid-clamped against buildings/trees/river)
+    const lunge = resolveCircleBuildings(
+      this.playerX + fwdX * (isHeavy ? 0.34 : 0.22),
+      this.playerZ + fwdZ * (isHeavy ? 0.34 : 0.22),
+      0.52,
+    );
+    this.playerX = lunge.x;
+    this.playerZ = lunge.z;
+
+    // Pick closest living target inside front melee arc
+    type MeleeHit =
+      | { kind: 'ped'; ref: PedestrianEntity; dist: number; nx: number; nz: number }
+      | { kind: 'police'; ref: PoliceEntity; dist: number; nx: number; nz: number }
+      | { kind: 'mission_enemy'; ref: MissionEnemyEntity; dist: number; nx: number; nz: number };
+    let best: MeleeHit | null = null;
+
+    const consider = (
+      kind: 'ped' | 'police' | 'mission_enemy',
+      ref: PedestrianEntity | PoliceEntity | MissionEnemyEntity,
+      tx: number,
+      tz: number,
+    ) => {
+      const dx = tx - this.playerX;
+      const dz = tz - this.playerZ;
+      const d = Math.hypot(dx, dz);
+      if (d > MELEE_PUNCH_RANGE || d < 0.01) return;
+      const nx = dx / d;
+      const nz = dz / d;
+      const dot = nx * fwdX + nz * fwdZ;
+      if (dot < MELEE_PUNCH_MIN_DOT) return;
+      if (!best || d < best.dist) {
+        best = { kind, ref, dist: d, nx, nz } as MeleeHit;
+      }
+    };
+
+    for (const ped of this.pedestrians) {
+      if (!ped.health.isDead && !ped.pooledCulled) consider('ped', ped, ped.x, ped.z);
+    }
+    for (const cop of this.police) {
+      if (!cop.health.isDead) consider('police', cop, cop.x, cop.z);
+    }
+    for (const me of this.missionEnemies) {
+      if (!me.health.isDead) consider('mission_enemy', me, me.x, me.z);
+    }
+
+    if (!best) return;
+    const hit = best as MeleeHit;
+    const impX = hit.nx * punch.knockback;
+    const impZ = hit.nz * punch.knockback;
+    const hitX = hit.ref.x;
+    const hitZ = hit.ref.z;
+    const hitY = groundHeightAt(hitX, hitZ) + 1.32;
+
+    this.sound.playPunchHit(isHeavy);
+    this.hitMarkerTimer = isHeavy ? 0.22 : 0.16;
+    this.cameraTrauma = Math.min(1, this.cameraTrauma + (isHeavy ? 0.26 : 0.12));
+
+    if (hit.kind === 'ped') {
+      const ped = hit.ref;
+      const dmg = ped.health.takeDamage(punch.damage, impX, impZ);
+      const pushed = resolveCircleBuildings(ped.x + hit.nx * (isHeavy ? 0.72 : 0.36), ped.z + hit.nz * (isHeavy ? 0.72 : 0.36), 0.44);
+      ped.x = pushed.x;
+      ped.z = pushed.z;
+      applyHumanoidStumble(ped.rig, 0, -(isHeavy ? 1.85 : 1.15));
+      this.particles.spawnBurst(hitX, hitY, hitZ, dmg.justDied ? 12 : 6, isHeavy ? 0xffc83d : 0xffe5b4, 4.2, 0.55, 0.28, 10);
+      if (dmg.justDied) {
+        ped.state = 'ragdoll';
+        this.takedowns++;
+        this.addScore(120);
+        this.hitstopTimer = 0.045;
+        this.alertNearbyPedestrians(hitX, hitZ, 16);
+        this.triggerCrime('kill_npc');
+      } else {
+        ped.state = 'flee';
+        ped.fleeTimer = 8;
+        ped.fleeOriginX = this.playerX;
+        ped.fleeOriginZ = this.playerZ;
+        this.triggerCrime('damage_npc');
+      }
+    } else if (hit.kind === 'police') {
+      const cop = hit.ref;
+      const dmg = cop.health.takeDamage(punch.damage, impX, impZ);
+      const pushed = resolveCircleBuildings(cop.x + hit.nx * (isHeavy ? 0.65 : 0.32), cop.z + hit.nz * (isHeavy ? 0.65 : 0.32), 0.46);
+      cop.x = pushed.x;
+      cop.z = pushed.z;
+      applyHumanoidStumble(cop.rig, 0, -(isHeavy ? 1.75 : 1.1));
+      this.particles.spawnBurst(hitX, hitY, hitZ, dmg.justDied ? 14 : 7, 0x38bdf8, 4.6, 0.62, 0.3, 10);
+      if (dmg.justDied) {
+        cop.state = 'ragdoll';
+        cop.hasAttackToken = false;
+        this.takedowns++;
+        this.addScore(280);
+        this.hitstopTimer = 0.055;
+        this.triggerCrime('kill_police');
+      } else {
+        this.triggerCrime('damage_police');
+      }
+    } else {
+      const me = hit.ref;
+      const dmg = me.health.takeDamage(punch.damage, impX, impZ);
+      const pushed = resolveCircleBuildings(me.x + hit.nx * (isHeavy ? 0.6 : 0.3), me.z + hit.nz * (isHeavy ? 0.6 : 0.3), 0.46);
+      me.x = pushed.x;
+      me.z = pushed.z;
+      applyHumanoidStumble(me.rig, 0, -(isHeavy ? 1.7 : 1.05));
+      this.particles.spawnBurst(hitX, hitY, hitZ, dmg.justDied ? 14 : 7, 0xfbbf24, 4.6, 0.62, 0.3, 10);
+      if (dmg.justDied) {
+        me.markerMesh.visible = false;
+        this.takedowns++;
+        this.addScore(me.isBoss ? 1000 : 320);
+        this.hitstopTimer = 0.055;
+      }
     }
 
     this.emitHudSnapshot();
@@ -3127,7 +3484,7 @@ export class SunsetViceWorld {
         );
         // Recycle pedestrian out of sight after 18s (zero allocation pooling)
         if (ped.respawnTimer > 18) {
-          const loop = SIDEWALK_LOOPS[ped.loopIdx];
+          const loop = ped.customLoop ?? SIDEWALK_LOOPS[ped.loopIdx];
           const pt = loop[0];
           if (Math.hypot(pt.x - this.playerX, pt.z - this.playerZ) > 35) {
             ped.health.reset(0);
@@ -3209,7 +3566,7 @@ export class SunsetViceWorld {
 
         if (ped.fleeTimer <= 0) {
           ped.state = 'wander';
-          const loop = SIDEWALK_LOOPS[ped.loopIdx];
+          const loop = ped.customLoop ?? SIDEWALK_LOOPS[ped.loopIdx];
           const nextGoal = pickRandomReachableSidewalkPoint(ped.x, ped.z, loop, 18.0);
           ped.targetX = nextGoal.x;
           ped.targetZ = nextGoal.z;
@@ -3258,7 +3615,7 @@ export class SunsetViceWorld {
       const dist = Math.hypot(dx, dz);
 
       if (dist < 1.1) {
-        const loop = SIDEWALK_LOOPS[ped.loopIdx];
+        const loop = ped.customLoop ?? SIDEWALK_LOOPS[ped.loopIdx];
         const nextGoal = pickRandomReachableSidewalkPoint(ped.x, ped.z, loop, 18.0);
         ped.targetX = nextGoal.x;
         ped.targetZ = nextGoal.z;
@@ -3648,6 +4005,18 @@ export class SunsetViceWorld {
       }
     }
 
+    blips.push({ x: this.trainState.x, z: this.trainState.z, kind: 'train' });
+    for (const jet of this.aircraftStates) {
+      blips.push({ x: jet.x, z: jet.z, kind: 'aircraft', yaw: jet.yaw });
+    }
+    for (const boat of this.riverBoats) {
+      blips.push({ x: boat.x, z: boat.z, kind: 'boat' });
+    }
+    blips.push({ x: AIRPORT_TERMINAL_POS.x + 25, z: AIRPORT_RUNWAY_Z - 14, kind: 'landmark', label: 'AIR' });
+    blips.push({ x: STATION_X, z: RAILWAY_Z - 20, kind: 'landmark', label: 'STN' });
+    blips.push({ x: MARKET_CENTER.x, z: MARKET_CENTER.z, kind: 'landmark', label: 'MKT' });
+    blips.push({ x: 0, z: EXPRESSWAY_Z - 16, kind: 'landmark', label: 'NH31' });
+
     const speedKmh = this.currentVehicle
       ? Math.round(Math.abs(this.currentVehicle.body.forwardSpeed) * 3.6)
       : 0;
@@ -3673,7 +4042,7 @@ export class SunsetViceWorld {
       wantedCooldownRatio: this.wanted.getCooldownRatio(),
       weaponId: spec.id,
       weaponName: this.weapons.holstered ? 'Free Hand' : spec.name,
-      weaponRole: this.weapons.holstered ? 'Unarmed · Press 1–3' : spec.role,
+      weaponRole: this.weapons.holstered ? 'Punch · Click / [V]' : spec.role,
       isHolstered: this.weapons.holstered,
       ammoInMag: slot.ammoInMag,
       ammoReserve: slot.ammoReserve,
@@ -3685,7 +4054,15 @@ export class SunsetViceWorld {
         (this.isAiming ? spec.adsSpread : spec.hipSpread) +
         this.weapons.bloomSpread +
         this.playerSpeed * 0.002,
-      interactPrompt: nearCar ? `Enter ${nearCar.spec.name}` : null,
+      interactPrompt: nearCar
+        ? `Enter ${nearCar.spec.name}`
+        : (() => {
+            if (this.playerMode !== 'on_foot') return null;
+            const stall = findNearestInteractiveMarketStall(MARKET_STALLS, this.playerX, this.playerZ, 5.6);
+            if (!stall) return null;
+            const eff = MARKET_ITEM_EFFECTS[stall.goods];
+            return `${eff.itemLabel} (${eff.summary})`;
+          })(),
       talkPrompt,
       activeDialogue: this.activeDialogue,
       vehicleName: this.currentVehicle ? this.currentVehicle.spec.name : null,
@@ -3707,6 +4084,120 @@ export class SunsetViceWorld {
       mission: missionHud,
       gameOverReason: this.gameOverReason,
     });
+  }
+
+  private updateDynamicWorldSystems(dt: number): void {
+    stepTrainState(this.trainState, dt, STATION_X, RAIL_CROSSING_XS);
+    if (this.landmarks?.trainGroup) {
+      this.landmarks.trainGroup.position.set(this.trainState.x, 0, this.trainState.z);
+      this.landmarks.trainHeadlight.color.setHex(this.trainState.headlightIntensity > 0.8 ? 0xfefce8 : 0xfde68a);
+      const blink = Math.floor(this.worldAnimClock * 5) % 2 === 0;
+      for (const gate of this.landmarks.crossingGates) {
+        const closure = computeCrossingGateClosure(this.trainState.x, gate.x);
+        const targetAngle = (1 - closure) * 1.32;
+        gate.armLeft.rotation.z = targetAngle;
+        gate.armRight.rotation.z = -targetAngle;
+        gate.bulbMat.emissiveIntensity = closure > 0.05 && blink ? 1.8 : 0.08;
+      }
+    }
+
+    if (this.phase === 'playing') {
+      const tx = this.trainState.x;
+      const tz = this.trainState.z;
+      const pushActor = (ax: number, az: number, radius: number): number | null => {
+        if (Math.abs(ax - tx) < TRAIN_HALF_LENGTH + radius && Math.abs(az - tz) < TRAIN_HALF_WIDTH + radius) {
+          return az >= tz ? tz + TRAIN_HALF_WIDTH + radius + 0.15 : tz - TRAIN_HALF_WIDTH - radius - 0.15;
+        }
+        return null;
+      };
+      if (this.playerMode === 'on_foot') {
+        const nz = pushActor(this.playerX, this.playerZ, 0.55);
+        if (nz !== null) {
+          this.playerZ = nz;
+          this.cameraTrauma = Math.max(this.cameraTrauma, 0.35);
+        }
+      } else if (this.currentVehicle) {
+        const nz = pushActor(this.currentVehicle.body.x, this.currentVehicle.body.z, 2.2);
+        if (nz !== null) {
+          this.currentVehicle.body.z = nz;
+          this.currentVehicle.body.forwardSpeed *= 0.35;
+          this.cameraTrauma = Math.max(this.cameraTrauma, 0.55);
+        }
+      }
+    }
+
+    for (let i = 0; i < this.aircraftStates.length; i++) {
+      const jet = this.aircraftStates[i];
+      stepAircraftState(jet, dt, AIRPORT_RUNWAY_Z, AIRPORT_RUNWAY_MIN_X, AIRPORT_RUNWAY_MAX_X, this.worldAnimClock);
+      const rig = this.landmarks?.aircraftRigs[i];
+      if (rig) {
+        rig.group.position.set(jet.x, jet.y, jet.z);
+        rig.group.rotation.set(jet.roll, -jet.yaw, jet.pitch, 'YXZ');
+        rig.gearGroup.visible = jet.gearDown;
+        rig.strobeMat.color.setHex(jet.strobeOn ? 0xff2d55 : 0x550000);
+      }
+      if (jet.touchdownJustHappened) {
+        this.particles.spawnBurst(jet.x, 0.9, jet.z, 16, 0xe5e7eb, 6.2, 1.1, 0.85, 0.5);
+      }
+    }
+
+    stepRiverBoats(this.riverBoats, dt, this.worldAnimClock);
+    if (this.landmarks?.riverBoatGroups) {
+      for (let i = 0; i < this.riverBoats.length; i++) {
+        const b = this.riverBoats[i];
+        const bg = this.landmarks.riverBoatGroups[i];
+        if (!bg) continue;
+        bg.position.set(b.x, -0.55 + b.bobY, b.z);
+        bg.rotation.set(b.roll, b.dir === 1 ? 0 : Math.PI, b.pitch);
+      }
+    }
+
+    if (this.landmarks) {
+      this.landmarks.radarDish.rotation.y += dt * 1.45;
+      this.landmarks.atcBeaconMat.color.setHex(Math.floor(this.worldAnimClock * 2.1) % 2 === 0 ? 0xff3b30 : 0x450a0a);
+      const waveIdx = Math.floor(this.worldAnimClock * 8) % Math.max(1, this.landmarks.runwayEdgeMats.length);
+      for (let i = 0; i < this.landmarks.runwayEdgeMats.length; i++) {
+        const m = this.landmarks.runwayEdgeMats[i];
+        if (i > 1 && i < this.landmarks.runwayEdgeMats.length - 2) {
+          m.color.setHex(i === waveIdx ? 0xffffff : 0xfde047);
+        }
+      }
+      if (this.landmarks.marketVendorRigs?.length) {
+        for (let i = 0; i < this.landmarks.marketVendorRigs.length; i++) {
+          const rig = this.landmarks.marketVendorRigs[i];
+          const phase = this.worldAnimClock * 2.1 + i * 1.15;
+          rig.bodyPivot.position.y = 0.92 + Math.sin(phase * 1.3) * 0.018;
+          rig.bodyPivot.rotation.y = Math.sin(phase * 0.65) * 0.14;
+          rig.headGroup.rotation.y = Math.sin(phase * 0.85 + 0.6) * 0.24;
+          rig.rightArmPivot.rotation.x = -0.62 + Math.sin(phase * 1.4) * 0.26;
+          rig.rightElbowPivot.rotation.x = -0.58 + Math.cos(phase * 1.4) * 0.22;
+          rig.leftArmPivot.rotation.x = -0.32 + Math.sin(phase * 1.1 + 1.5) * 0.14;
+        }
+      } else {
+        for (let i = 0; i < this.landmarks.marketVendors.length; i++) {
+          this.landmarks.marketVendors[i].rotation.z = Math.sin(this.worldAnimClock * 2.2 + i * 1.3) * 0.05;
+        }
+      }
+      const fPulse = 0.88 + Math.sin(this.worldAnimClock * 5.2) * 0.14;
+      this.landmarks.fountainSpray.scale.set(fPulse, 0.92 + Math.cos(this.worldAnimClock * 6.5) * 0.12, fPulse);
+      if (this.landmarks.windsockCone) {
+        this.landmarks.windsockCone.rotation.y = Math.sin(this.worldAnimClock * 1.1) * 0.25 + 0.18;
+        this.landmarks.windsockCone.rotation.z = Math.sin(this.worldAnimClock * 3.8) * 0.08 - 0.1;
+      }
+      if (this.landmarks.tunnelFanRotors?.length) {
+        for (let i = 0; i < this.landmarks.tunnelFanRotors.length; i++) {
+          this.landmarks.tunnelFanRotors[i].rotation.x += dt * (4.8 + (i % 3) * 0.9);
+        }
+      }
+      if (this.landmarks.elevatedTrafficCars?.length) {
+        for (const ec of this.landmarks.elevatedTrafficCars) {
+          ec.z += ec.laneDir * ec.speed * dt;
+          if (ec.laneDir === 1 && ec.z > DIGHA_AIIMS_ELEVATED_Z_MAX - 4) ec.z = DIGHA_AIIMS_ELEVATED_Z_MIN + 4;
+          if (ec.laneDir === -1 && ec.z < DIGHA_AIIMS_ELEVATED_Z_MIN + 4) ec.z = DIGHA_AIIMS_ELEVATED_Z_MAX - 4;
+          ec.mesh.position.z = ec.z;
+        }
+      }
+    }
   }
 
   public dispose(): void {

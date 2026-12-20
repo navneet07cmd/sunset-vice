@@ -63,48 +63,48 @@ export function GameHud({
         />
       )}
 
-      {/* Story Mission Objective & Dialogue Card (Story Mode Only) */}
+      {/* Story Mission Objective & Dialogue Card (Compact Obsidian Plate) */}
       {hud.playMode === 'story' && hud.mission && (
         <div
           data-testid="mission-tracker"
-          className="fixed flex flex-col gap-1 px-3 py-2"
+          className="fixed flex flex-col gap-0.5 px-2.5 py-1.5"
           style={
             touchControlsEnabled
               ? {
-                  top: 'calc(max(12px, env(safe-area-inset-top)) + 196px)',
+                  top: 'calc(max(12px, env(safe-area-inset-top)) + 190px)',
                   left: 'max(12px, env(safe-area-inset-left))',
-                  maxWidth: '188px',
-                  backgroundColor: 'rgba(18, 13, 28, 0.84)',
-                  borderLeft: '3px solid #ffc83d',
-                  borderRadius: 3,
+                  maxWidth: '176px',
+                  backgroundColor: 'rgba(14, 10, 20, 0.84)',
+                  border: '1px solid rgba(255, 210, 142, 0.22)',
+                  borderLeft: '2.5px solid #ffc83d',
+                  borderRadius: 4,
                 }
               : {
-                  top: '20px',
-                  left: '20px',
-                  maxWidth: '310px',
-                  backgroundColor: 'rgba(18, 13, 28, 0.84)',
-                  borderLeft: '3px solid #ffc83d',
-                  borderRadius: 3,
+                  top: '16px',
+                  left: '16px',
+                  maxWidth: '248px',
+                  backgroundColor: 'rgba(14, 10, 20, 0.82)',
+                  border: '1px solid rgba(255, 210, 142, 0.22)',
+                  borderLeft: '2.5px solid #ffc83d',
+                  borderRadius: 4,
                 }
           }
         >
           <div className="flex items-center justify-between gap-1.5">
-            <span className="hud-kicker text-[#ffc83d] whitespace-nowrap">
+            <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#ffc83d] whitespace-nowrap">
               {hud.mission.campaignComplete
-                ? 'STORY COMPLETE'
-                : touchControlsEnabled
-                  ? `CH ${hud.mission.chapter}/${hud.mission.totalChapters} · ${hud.mission.missionTypeLabel}`
-                  : `MISSION ${hud.mission.chapter}/${hud.mission.totalChapters} · ${hud.mission.missionTypeLabel}`}
+                ? 'COMPLETE'
+                : `CH ${hud.mission.chapter}/${hud.mission.totalChapters} · ${hud.mission.missionTypeLabel}`}
             </span>
             {hud.mission.timeRemainingSec !== null ? (
               <span
                 data-testid="mission-timer"
-                className="text-[11px] font-black tracking-wider tabular-nums px-1.5 py-0.5"
+                className="text-[10px] font-black tracking-wider tabular-nums px-1 py-0.25"
                 style={{
                   backgroundColor:
                     hud.mission.timeRemainingSec <= 10
                       ? 'rgba(255, 77, 109, 0.25)'
-                      : 'rgba(255, 200, 61, 0.2)',
+                      : 'rgba(255, 200, 61, 0.16)',
                   color: hud.mission.timeRemainingSec <= 10 ? '#ff4d6d' : '#ffc83d',
                   borderRadius: 2,
                 }}
@@ -114,73 +114,74 @@ export function GameHud({
               </span>
             ) : (
               hud.mission.progressText && (
-                <span className="text-[10px] font-extrabold tracking-wider text-[#2ee5d5] tabular-nums whitespace-nowrap">
+                <span className="text-[9px] font-extrabold tracking-wider text-[#2ee5d5] tabular-nums whitespace-nowrap">
                   {hud.mission.progressText}
                 </span>
               )
             )}
           </div>
-          <div className="font-display text-lg sm:text-xl leading-none tracking-wider text-[#fff8ed]">
+          <div className="font-display text-sm sm:text-base leading-none tracking-wider text-[#fff8ed]">
             {hud.mission.title}
           </div>
-          <div className="flex items-baseline justify-between gap-2 text-xs font-bold text-[#ffe2a8]">
-            <span>{hud.mission.objective}</span>
+          <div className="flex items-baseline justify-between gap-2 text-[11px] font-semibold text-[#ffe2a8]">
+            <span className="truncate">{hud.mission.objective}</span>
             {hud.mission.distanceMeters !== null && (
-              <span className="text-[11px] font-extrabold text-[#2ee5d5] tabular-nums shrink-0">
+              <span className="text-[10px] font-extrabold text-[#2ee5d5] tabular-nums shrink-0">
                 {hud.mission.distanceMeters}m
               </span>
             )}
           </div>
           {!touchControlsEnabled && (
-            <p className="text-[11px] leading-snug text-[#ddd4e8] mt-0.5">
+            <p className="text-[10px] leading-snug text-[#cbc2d8] line-clamp-2">
               {hud.mission.dialogue}
             </p>
           )}
         </div>
       )}
 
-      {/* Top-Center Transient Mission Passed / Story Banner */}
+      {/* Top-Center Transient Mission Passed / Story Banner (Sleek & Compact) */}
       {hud.playMode === 'story' && hud.mission?.bannerTitle && (
         <div
           data-testid="mission-banner"
-          className="fixed left-1/2 -translate-x-1/2 px-4 sm:px-6 py-1.5 sm:py-2 text-center max-w-[92vw]"
+          className="fixed left-1/2 -translate-x-1/2 px-3.5 sm:px-4 py-1 text-center max-w-[88vw]"
           style={{
             top: touchControlsEnabled
               ? hud.dispatchBanner
-                ? '356px'
-                : '316px'
+                ? '336px'
+                : '302px'
               : hud.dispatchBanner
-                ? '56px'
-                : '18px',
-            backgroundColor: 'rgba(16, 11, 24, 0.92)',
-            borderTop: '2.5px solid #ffc83d',
-            borderBottom: '2.5px solid #ff9f43',
-            borderRadius: 3,
+                ? '48px'
+                : '14px',
+            backgroundColor: 'rgba(14, 10, 20, 0.88)',
+            border: '1px solid rgba(255, 200, 61, 0.35)',
+            borderTop: '2px solid #ffc83d',
+            borderRadius: 4,
           }}
         >
-          <div className="font-display text-xl sm:text-3xl tracking-widest leading-none text-[#ffc83d]">
+          <div className="font-display text-base sm:text-xl tracking-widest leading-none text-[#ffc83d]">
             {hud.mission.bannerTitle}
           </div>
           {hud.mission.bannerSubtitle && (
-            <div className="text-[10px] sm:text-xs font-extrabold uppercase tracking-[0.16em] text-[#fff6ea] mt-1">
+            <div className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-[#f4ede2] mt-0.5">
               {hud.mission.bannerSubtitle}
             </div>
           )}
         </div>
       )}
 
-      {/* Top-Center Transient Police Dispatch Banner (only when active) */}
+      {/* Top-Center Transient Police Dispatch Banner (Compact) */}
       {hud.dispatchBanner && (
         <div
-          className="fixed left-1/2 -translate-x-1/2 px-4 sm:px-5 py-1.5 text-center max-w-[90vw]"
+          className="fixed left-1/2 -translate-x-1/2 px-3 py-1 text-center max-w-[88vw]"
           style={{
-            top: touchControlsEnabled ? '292px' : '16px',
-            backgroundColor: 'rgba(20, 14, 28, 0.88)',
+            top: touchControlsEnabled ? '276px' : '14px',
+            backgroundColor: 'rgba(16, 11, 22, 0.88)',
+            border: '1px solid rgba(255, 77, 109, 0.35)',
             borderTop: '2px solid #ff4d6d',
-            borderBottom: '2px solid #38bdf8',
+            borderRadius: 4,
           }}
         >
-          <span className="font-display text-base sm:text-lg tracking-wider text-[#fff4e6]">
+          <span className="font-display text-xs sm:text-sm tracking-widest text-[#fff4e6]">
             {hud.dispatchBanner}
           </span>
         </div>
@@ -236,21 +237,6 @@ export function GameHud({
                 }}
               />
 
-              {/* Hit Marker X */}
-              {hud.hitMarkerTimer > 0 && (
-                <svg
-                  viewBox="0 0 24 24"
-                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6"
-                >
-                  <path
-                    d="M5 5 L9.5 9.5 M19 5 L14.5 9.5 M5 19 L9.5 14.5 M19 19 L14.5 14.5"
-                    stroke="#ff4d6d"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              )}
-
               {/* Reload Bar directly beneath reticle */}
               {hud.isReloading && (
                 <div className="absolute left-1/2 -translate-x-1/2 top-8 w-16 h-1.5 bg-[#191224] border border-[#ffd8a8]/60">
@@ -261,6 +247,21 @@ export function GameHud({
                 </div>
               )}
             </>
+          )}
+
+          {/* Hit Marker X (gold for unarmed punches, red for gunfire) */}
+          {hud.hitMarkerTimer > 0 && (
+            <svg
+              viewBox="0 0 24 24"
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5"
+            >
+              <path
+                d="M5 5 L9.5 9.5 M19 5 L14.5 9.5 M5 19 L9.5 14.5 M19 19 L14.5 14.5"
+                stroke={hud.isHolstered ? '#ffc83d' : '#ff4d6d'}
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </svg>
           )}
         </div>
       )}
@@ -483,33 +484,35 @@ export function GameHud({
             >
               {hud.isHolstered ? (
                 <>
-                  <div className="hud-kicker text-[#2ee5d5]">FREE HAND</div>
+                  <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#2ee5d5]">
+                    FREE HAND
+                  </div>
                   <div
                     data-testid="ammo-mag"
-                    className="font-display text-lg sm:text-xl leading-tight text-[#fff7ed] tracking-wide mt-0.5"
+                    className="font-display text-base sm:text-lg leading-tight text-[#fff7ed] tracking-wide"
                   >
-                    HOLSTERED
+                    FISTS READY
                   </div>
-                  <div className="text-[10px] font-bold text-[#cbbdd8] tracking-wide">
-                    {touchControlsEnabled ? 'Tap slot to draw' : '[1–3] Draw Weapon'}
+                  <div className="text-[9px] font-bold text-[#cbbdd8] tracking-wide">
+                    {touchControlsEnabled ? 'Tap PUNCH · Slots 1–3' : 'Click / [V] Punch · [1–3] Gun'}
                   </div>
                 </>
               ) : (
                 <>
-                  <div className="hud-kicker text-[#ffd28e] hidden sm:block">
+                  <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#ffd28e] hidden sm:block">
                     {hud.weaponName} · {hud.weaponRole}
                   </div>
-                  <div className="hud-kicker text-[#ffd28e] sm:hidden">
+                  <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#ffd28e] sm:hidden">
                     {hud.weaponName}
                   </div>
                   <div className="flex items-baseline justify-end gap-1.5 mt-0.5">
                     <span
                       data-testid="ammo-mag"
-                      className="font-display text-2xl sm:text-3xl leading-none hud-num text-[#fff7ed]"
+                      className="font-display text-xl sm:text-2xl leading-none hud-num text-[#fff7ed]"
                     >
                       {hud.isReloading ? 'RLD' : hud.ammoInMag}
                     </span>
-                    <span className="font-display text-base sm:text-lg text-[#c7b8d6] hud-num">
+                    <span className="font-display text-sm sm:text-base text-[#c7b8d6] hud-num">
                       / {hud.ammoReserve}
                     </span>
                   </div>
@@ -655,7 +658,7 @@ export function GameHud({
         </div>
       </div>
 
-      {/* CONTEXTUAL INTERACTION PROMPT (Desktop bottom-center; mobile uses dedicated right-thumb ENTER CAR button) */}
+      {/* CONTEXTUAL INTERACTION PROMPT (Compact Obsidian Chip) */}
       {hud.playerMode === 'on_foot' && hud.interactPrompt && !touchControlsEnabled && (
         <button
           type="button"
@@ -664,23 +667,23 @@ export function GameHud({
             e.currentTarget.blur();
             onInteract();
           }}
-          className="pointer-events-auto fixed bottom-8 left-1/2 -translate-x-1/2 px-5 py-2 flex items-center gap-2.5 cursor-pointer"
+          className="pointer-events-auto fixed bottom-5 left-1/2 -translate-x-1/2 px-3 py-1 flex items-center gap-2 cursor-pointer"
           style={{
-            backgroundColor: 'rgba(22, 15, 32, 0.9)',
-            border: '1.5px solid #2ee5d5',
-            borderRadius: 3,
+            backgroundColor: 'rgba(14, 10, 20, 0.88)',
+            border: '1px solid rgba(46, 229, 213, 0.55)',
+            borderRadius: 4,
           }}
         >
-          <span className="px-2 py-0.5 text-xs font-black bg-[#2ee5d5] text-[#140d20] rounded-xs">
+          <span className="px-1.5 py-0.5 text-[10px] font-black bg-[#2ee5d5] text-[#110c19] rounded-xs">
             F
           </span>
-          <span className="font-display text-xl tracking-wider text-[#fff6eb]">
+          <span className="font-display text-sm tracking-widest text-[#fff6eb] whitespace-nowrap">
             {hud.interactPrompt}
           </span>
         </button>
       )}
 
-      {/* Nearby Character Talk Prompt [T] */}
+      {/* Nearby Character Talk Prompt [T] (Compact Chip) */}
       {hud.talkPrompt && hud.playerMode === 'on_foot' && (
         <button
           type="button"
@@ -692,82 +695,76 @@ export function GameHud({
           }}
           className={
             touchControlsEnabled
-              ? 'pointer-events-auto fixed px-3 py-1.5 flex items-center gap-1.5 cursor-pointer'
-              : 'pointer-events-auto fixed left-1/2 -translate-x-1/2 px-4 py-1.5 flex items-center gap-2 cursor-pointer'
+              ? 'pointer-events-auto fixed px-2.5 py-1 flex items-center gap-1.5 cursor-pointer'
+              : 'pointer-events-auto fixed left-1/2 -translate-x-1/2 px-3 py-1 flex items-center gap-2 cursor-pointer'
           }
           style={
             touchControlsEnabled
               ? {
                   left: 'max(14px, env(safe-area-inset-left))',
                   bottom: 'calc(max(22px, env(safe-area-inset-bottom)) + 152px)',
-                  backgroundColor: 'rgba(22, 15, 32, 0.92)',
-                  border: '1.5px solid #ffc83d',
-                  borderRadius: 3,
+                  backgroundColor: 'rgba(14, 10, 20, 0.9)',
+                  border: '1px solid rgba(255, 200, 61, 0.6)',
+                  borderRadius: 4,
                 }
               : {
-                  bottom: hud.interactPrompt ? '5.25rem' : '2rem',
-                  backgroundColor: 'rgba(22, 15, 32, 0.9)',
-                  border: '1.5px solid #ffc83d',
-                  borderRadius: 3,
+                  bottom: hud.interactPrompt ? '3.85rem' : '1.25rem',
+                  backgroundColor: 'rgba(14, 10, 20, 0.88)',
+                  border: '1px solid rgba(255, 200, 61, 0.55)',
+                  borderRadius: 4,
                 }
           }
         >
-          <span className="px-1.5 py-0.5 text-[11px] font-black bg-[#ffc83d] text-[#140d20] rounded-xs">
+          <span className="px-1.5 py-0.5 text-[10px] font-black bg-[#ffc83d] text-[#110c19] rounded-xs">
             T
           </span>
-          <span
-            className={
-              touchControlsEnabled
-                ? 'font-display text-base tracking-wider text-[#fff6eb] whitespace-nowrap'
-                : 'font-display text-lg tracking-wider text-[#fff6eb]'
-            }
-          >
+          <span className="font-display text-xs sm:text-sm tracking-widest text-[#fff6eb] whitespace-nowrap">
             {hud.talkPrompt}
           </span>
         </button>
       )}
 
-      {/* Active NPC Dialogue / Bump Reaction Speech Card */}
+      {/* Active NPC Dialogue / Bump Reaction Speech Card (Sleek & Compact) */}
       {hud.activeDialogue && hud.playerMode === 'on_foot' && (() => {
         const vol = Math.max(0, Math.min(1, hud.activeDialogue.volumeRatio ?? 1));
         const dist = Math.round(hud.activeDialogue.distanceMeters ?? 0);
-        const cardOpacity = Math.max(0.38, 0.35 + vol * 0.65);
+        const cardOpacity = Math.max(0.42, 0.38 + vol * 0.62);
         return (
           <div
             data-testid="dialogue-card"
-            className="fixed left-1/2 -translate-x-1/2 px-3.5 sm:px-4 py-2 sm:py-2.5 max-w-[92vw] w-[420px] transition-opacity duration-150"
+            className="fixed left-1/2 -translate-x-1/2 px-3 py-1.5 max-w-[90vw] w-[336px] transition-opacity duration-150"
             style={{
               bottom: touchControlsEnabled
-                ? 'calc(max(22px, env(safe-area-inset-bottom)) + 244px)'
+                ? 'calc(max(22px, env(safe-area-inset-bottom)) + 240px)'
                 : hud.talkPrompt && hud.interactPrompt
-                  ? '8.5rem'
+                  ? '6.25rem'
                   : hud.talkPrompt || hud.interactPrompt
-                    ? '5.5rem'
-                    : '2.25rem',
+                    ? '3.95rem'
+                    : '1.35rem',
               opacity: cardOpacity,
-              backgroundColor: 'rgba(16, 12, 24, 0.94)',
-              borderLeft: `4px solid ${hud.activeDialogue.accentHex}`,
-              borderTop: '1px solid rgba(255, 224, 178, 0.28)',
-              borderRight: '1px solid rgba(255, 224, 178, 0.28)',
-              borderBottom: '1px solid rgba(255, 224, 178, 0.28)',
-              borderRadius: 3,
+              backgroundColor: 'rgba(13, 10, 19, 0.9)',
+              borderLeft: `2.5px solid ${hud.activeDialogue.accentHex}`,
+              borderTop: '1px solid rgba(255, 224, 178, 0.2)',
+              borderRight: '1px solid rgba(255, 224, 178, 0.2)',
+              borderBottom: '1px solid rgba(255, 224, 178, 0.2)',
+              borderRadius: 4,
             }}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-baseline gap-2 min-w-0">
-                <span className="font-display text-lg tracking-wider text-[#fff8ed] leading-none truncate">
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className="font-display text-sm tracking-wider text-[#fff8ed] leading-none truncate">
                   {hud.activeDialogue.speakerName}
                 </span>
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#ffd28e] truncate">
+                <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-[#ffd28e] truncate">
                   {hud.activeDialogue.speakerRole}
                 </span>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <div className="flex items-center gap-1" title="Voice distance volume">
-                  <span className="text-[10px] font-bold tabular-nums text-[#cbd5e1]">
+                  <span className="text-[9px] font-bold tabular-nums text-[#cbd5e1]">
                     {dist}m
                   </span>
-                  <div className="w-8 h-1.5 bg-white/15 overflow-hidden rounded-xs">
+                  <div className="w-7 h-1 bg-white/15 overflow-hidden rounded-xs">
                     <div
                       className="h-full bg-[#2ee5d5] transition-all duration-100"
                       style={{ width: `${Math.round(vol * 100)}%` }}
@@ -775,77 +772,90 @@ export function GameHud({
                   </div>
                 </div>
                 {hud.activeDialogue.canAdvance && (
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#2ee5d5]">
-                    [T] NEXT
+                  <span className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-[#2ee5d5]">
+                    [T]
                   </span>
                 )}
               </div>
             </div>
-            <p className="text-sm font-medium leading-snug text-[#f4f1f8] mt-1">
+            <p className="text-xs font-medium leading-snug text-[#f1ecf7] mt-0.5">
               “{hud.activeDialogue.text}”
             </p>
           </div>
         );
       })()}
 
+      {/* Compact Premium Automotive Speedometer Cluster */}
       {hud.playerMode === 'driving' && (
         <div
           data-testid="driving-hud"
           className={
             touchControlsEnabled
-              ? 'fixed right-3 flex items-center gap-2.5 px-3 py-1.5'
-              : 'fixed bottom-5 right-5 flex items-end gap-3 px-4 py-2.5'
+              ? 'fixed right-3 flex items-center gap-2 px-2.5 py-1'
+              : 'fixed bottom-4 right-4 flex items-center gap-2.5 px-3 py-1.5'
           }
           style={
             touchControlsEnabled
               ? {
                   top: 'calc(max(12px, env(safe-area-inset-top)) + 90px)',
                   right: 'max(12px, env(safe-area-inset-right))',
-                  backgroundColor: 'rgba(22, 15, 32, 0.86)',
-                  borderRight: '3px solid #2ee5d5',
-                  borderRadius: 3,
+                  backgroundColor: 'rgba(13, 10, 19, 0.88)',
+                  border: '1px solid rgba(255, 210, 142, 0.24)',
+                  borderRight: '2.5px solid #2ee5d5',
+                  borderRadius: 4,
                 }
               : {
-                  backgroundColor: 'rgba(22, 15, 32, 0.88)',
-                  borderBottom: '3px solid #2ee5d5',
-                  borderRadius: 3,
+                  backgroundColor: 'rgba(13, 10, 19, 0.88)',
+                  border: '1px solid rgba(255, 210, 142, 0.24)',
+                  borderRight: '2.5px solid #2ee5d5',
+                  borderRadius: 4,
                 }
           }
         >
           {!touchControlsEnabled && (
-            <div className="text-left pr-2 border-r border-white/15">
-              <div className="hud-kicker text-[#ffd28e]">{hud.vehicleName}</div>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onCycleRadio();
-                }}
-                className="pointer-events-auto text-xs font-semibold text-[#2ee5d5] mt-0.5 cursor-pointer"
-              >
-                [Q] {hud.radioStation}
-              </button>
-              <div className="text-[11px] text-[#cbbdd8] mt-0.5">
-                Space Drift · [F] Exit Left
+            <div className="text-left pr-2.5 border-r border-white/15">
+              <div className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-[#ffd28e] leading-none">
+                {hud.vehicleName}
+              </div>
+              <div className="flex items-center gap-2 mt-1">
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onCycleRadio();
+                  }}
+                  className="pointer-events-auto text-[10px] font-bold text-[#2ee5d5] leading-none cursor-pointer"
+                >
+                  [Q] {hud.radioStation}
+                </button>
+                <span className="text-[9px] text-[#afa3bf] leading-none">
+                  [F] Exit
+                </span>
               </div>
             </div>
           )}
 
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-baseline gap-1.5">
             <span
+              data-testid="speed-value"
               className={
                 touchControlsEnabled
-                  ? 'font-display text-3xl leading-none hud-num text-[#fff7ed]'
-                  : 'font-display text-4xl leading-none hud-num text-[#fff7ed]'
+                  ? 'font-display text-2xl leading-none hud-num text-[#fff7ed]'
+                  : 'font-display text-[26px] leading-none hud-num text-[#fff7ed]'
               }
             >
               {hud.vehicleSpeedKmh}
             </span>
-            <div className="flex flex-col items-start">
-              <span className="hud-kicker text-[#ffd28e]">KM/H</span>
-              <span className="text-[11px] font-extrabold text-[#ff5e84]">
-                {hud.vehicleDrifting ? 'DRIFT' : `GEAR ${hud.vehicleGear}`}
+            <div className="flex flex-col items-start leading-none">
+              <span className="text-[8px] font-extrabold tracking-[0.12em] text-[#ffd28e]">
+                KM/H
+              </span>
+              <span
+                className="text-[9px] font-extrabold mt-0.5"
+                style={{ color: hud.vehicleDrifting ? '#ff5e84' : '#2ee5d5' }}
+              >
+                {hud.vehicleDrifting ? 'DRIFT' : `G${hud.vehicleGear}`}
               </span>
             </div>
           </div>
