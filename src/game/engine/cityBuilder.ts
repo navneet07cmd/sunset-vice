@@ -322,9 +322,9 @@ export function buildCityEnvironment(
   oceanMesh.position.set(0, -0.55, (OCEAN_START_Z + RIVER_END_Z) * 0.5);
   root.add(oceanMesh);
 
-  const southLand = new THREE.Mesh(new THREE.PlaneGeometry(1180, 290), valleyGrassMat);
+  const southLand = new THREE.Mesh(new THREE.PlaneGeometry(1240, 440), valleyGrassMat);
   southLand.rotation.x = -Math.PI / 2;
-  southLand.position.set(0, 0.08, RIVER_END_Z + 145);
+  southLand.position.set(0, 0.08, RIVER_END_Z + 220);
   southLand.receiveShadow = true;
   root.add(southLand);
   solidHitMeshes.push(southLand);
@@ -651,9 +651,9 @@ export function buildCityEnvironment(
   };
 
   root.add(buildMountainRange(1180, 190, 84, 24, 0, -384, 132, 76, 0.8));
-  root.add(buildMountainRange(180, 720, 22, 54, -412, 10, 88, 62, 2.3));
-  root.add(buildMountainRange(180, 720, 22, 54, 412, 10, 86, 60, 4.1));
-  root.add(buildMountainRange(1140, 160, 70, 18, 0, 404, 68, 999, 5.7));
+  root.add(buildMountainRange(180, 920, 22, 66, -412, 95, 88, 62, 2.3));
+  root.add(buildMountainRange(180, 920, 22, 66, 412, 95, 86, 60, 4.1));
+  root.add(buildMountainRange(1240, 160, 72, 18, 0, 550, 68, 999, 5.7));
 
   // Sculpted Multi-Tier Foothill Pine Trees & Roadside Granite Boulders (single source of truth with collisions)
   const pineRootGeo = new THREE.CylinderGeometry(0.28, 0.44, 0.85, 8);

@@ -49,16 +49,31 @@ test('Train cruises, brakes cleanly at Patna Junction, pauses for boarding, clos
   assert.equal(train.stationVisited, false);
 });
 
-test('Airport aircraft cycles through taxi, takeoff, climb, orbit, approach, and touchdown', () => {
-  const runwayZ = 264;
-  const jet = createAircraftState('jet_1', runwayZ, 'taxi', 0);
+test('Airport aircraft cycles through taxi, takeoff, climb, orbit, approach, touchdown, taxi_to_parking, and parked_deboarding', () => {
+  const runwayZ = 368;
+  const bay = {
+    id: 'gate_1',
+    label: 'G1',
+    x: -138,
+    z: 282,
+    doorX: -142.2,
+    doorZ: 276.5,
+    terminalDoorX: -130,
+    terminalDoorZ: 245,
+    exitTaxiX: 214,
+  };
+  const jet = createAircraftState('jet_1', runwayZ, 'taxi', 0, bay, 322);
   const visited = new Set<string>([jet.phase]);
   let sawTouchdown = false;
+  let sawDeboardingDoorOpen = false;
 
-  for (let i = 0; i < 750; i++) {
-    stepAircraftState(jet, 0.1, runwayZ, -220, 240, i * 0.1);
+  for (let i = 0; i < 1200; i++) {
+    stepAircraftState(jet, 0.1, runwayZ, -258, 258, i * 0.1);
     visited.add(jet.phase);
     if (jet.touchdownJustHappened) sawTouchdown = true;
+    if (jet.phase === 'parked_deboarding' && jet.doorOpen && jet.passengersDeboarding) {
+      sawDeboardingDoorOpen = true;
+    }
     assert.ok(Number.isFinite(jet.x) && Number.isFinite(jet.y) && Number.isFinite(jet.z));
     assert.ok(jet.y >= 0.4);
   }
@@ -70,10 +85,13 @@ test('Airport aircraft cycles through taxi, takeoff, climb, orbit, approach, and
     'cruise_orbit',
     'approach',
     'touchdown_rollout',
+    'taxi_to_parking',
+    'parked_deboarding',
   ]) {
     assert.equal(visited.has(phase), true, `aircraft should visit phase ${phase}`);
   }
   assert.equal(sawTouchdown, true);
+  assert.equal(sawDeboardingDoorOpen, true);
 });
 
 test('River boats cruise continuously along Ganga River lanes and wrap smoothly', () => {
@@ -128,8 +146,11 @@ import {
   AIRPORT_FENCE_NORTH_Z,
   AIRPORT_FENCE_SOUTH_Z,
   AIRPORT_GATE_RANGES,
+  AIRPORT_PARKING_BAYS,
+  AIRPORT_TAXIWAY_Z,
   EXPRESSWAY_HALF_WIDTH,
   EXPRESSWAY_Z,
+  MAP_BOUND_MAX_Z,
   MARINA_LAKE_CENTER,
   MARKET_CENTER,
   MARKET_HALF_W,
@@ -181,11 +202,23 @@ test('Newly added Marina Lake, airport vehicles, gantry posts, and market gate p
   assert.equal(lakeHit.hit, true);
   assert.ok(Math.hypot(lakeHit.x - MARINA_LAKE_CENTER.x, lakeHit.z - MARINA_LAKE_CENTER.z) >= 10);
 
-  // Parked airport tug & fuel tanker (clear of yellow taxiway z=248)
-  assert.equal(resolveCircleBuildings(-146, 236, 0.6).hit, true);
-  assert.equal(resolveCircleBuildings(-76, 230, 0.6).hit, true);
-  assert.equal(resolveCircleBuildings(-76, 248, 1.5).hit, false, 'taxiway centerline must remain unobstructed');
-  assert.equal(resolveCircleBuildings(-138, 248, 1.5).hit, false, 'taxiway centerline must remain unobstructed');
+  // Parked airport tug & fuel tanker (clear of all parking bays & parallel taxiway z=322)
+  assert.equal(resolveCircleBuildings(64, 266, 0.6).hit, true);
+  assert.equal(resolveCircleBuildings(146, 266, 0.6).hit, true);
+  assert.equal(resolveCircleBuildings(-86, AIRPORT_TAXIWAY_Z, 1.5).hit, false, 'parallel taxiway centerline must remain unobstructed');
+  assert.equal(resolveCircleBuildings(-138, AIRPORT_TAXIWAY_Z, 1.5).hit, false, 'parallel taxiway centerline must remain unobstructed');
+  assert.equal(MAP_BOUND_MAX_Z >= 440, true, 'south map boundary must accommodate expanded airport');
+
+  // Verify generous wingtip clearance across all 4 airplane parking bays (23m wingspan -> >=48m center-to-center)
+  assert.equal(AIRPORT_PARKING_BAYS.length, 4);
+  for (let i = 0; i < AIRPORT_PARKING_BAYS.length; i++) {
+    for (let j = i + 1; j < AIRPORT_PARKING_BAYS.length; j++) {
+      const a = AIRPORT_PARKING_BAYS[i];
+      const b = AIRPORT_PARKING_BAYS[j];
+      const dist = Math.hypot(a.x - b.x, a.z - b.z);
+      assert.ok(dist >= 48, `parking bays ${a.label} and ${b.label} too close (${dist.toFixed(1)}m)`);
+    }
+  }
 
   // Market Bazaar entrance gate pillars (straddling z=-24 bazaar boulevard cleanly)
   assert.equal(resolveCircleBuildings(MARKET_CENTER.x + MARKET_HALF_W - 1, -24 - 9.2, 0.5).hit, true);
@@ -285,7 +318,12 @@ import {
   BRIDGE_PIER_TS,
   BRIDGE_X_COORDS,
   DIGHA_AIIMS_BENT_ZS,
+  DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z,
+  DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z,
   DIGHA_AIIMS_ELEVATED_X,
+  DIGHA_AIIMS_ELEVATED_Y,
+  DIGHA_AIIMS_ELEVATED_Z_MAX,
+  DIGHA_AIIMS_ELEVATED_Z_MIN,
   EXPRESSWAY_TUNNEL_EAST_END_X,
   EXPRESSWAY_TUNNEL_EAST_PORTAL_X,
   EXPRESSWAY_TUNNEL_HALF_W,
@@ -296,6 +334,7 @@ import {
   EXPRESSWAY_TUNNEL_WEST_PORTAL_X,
   GANDHI_MAIDAN_POS,
   getBridgeDeckY,
+  getElevatedRoadY,
   groundHeightAt,
   isInsideTunnel,
   JAGDEO_PATH_POS,
@@ -400,9 +439,9 @@ test('Bridge piers/pylons, connected underground tunnels, ship clearance, bridge
   traceSegment(EXPRESSWAY_TUNNEL_EAST_END_X, EXPRESSWAY_Z, EXPRESSWAY_TUNNEL_EAST_END_X, EXPRESSWAY_TUNNEL_SOUTH_Z, 'east_sub_river_shaft', true);
   traceSegment(EXPRESSWAY_TUNNEL_EAST_END_X, EXPRESSWAY_TUNNEL_SOUTH_Z, EXPRESSWAY_TUNNEL_SOUTH_PORTAL_X, EXPRESSWAY_TUNNEL_SOUTH_Z, 'south_bank_portal_tunnel');
   traceSegment(EXPRESSWAY_TUNNEL_SOUTH_PORTAL_X, EXPRESSWAY_TUNNEL_SOUTH_Z, -168, EXPRESSWAY_TUNNEL_SOUTH_Z, 'south_bank_airport_road');
-  // Enter Airport cleanly via East Cargo Gate -> East Service Road -> Main Apron
-  traceSegment(168, EXPRESSWAY_TUNNEL_SOUTH_Z, 168, 240, 'east_cargo_gate_entry');
-  traceSegment(168, 240, 25, 240, 'east_airport_service_road');
+  // Enter Airport cleanly via East Cargo Gate -> Expanded Main Apron
+  traceSegment(168, EXPRESSWAY_TUNNEL_SOUTH_Z, 168, 248, 'east_cargo_gate_entry');
+  traceSegment(168, 250, 25, 250, 'expanded_airport_apron_road');
   // Verify South Bank Tunnel Portal sits strictly OUTSIDE (north of) the Airport fence
   assert.ok(EXPRESSWAY_TUNNEL_SOUTH_Z + EXPRESSWAY_TUNNEL_HALF_W < AIRPORT_FENCE_NORTH_Z);
 
@@ -415,12 +454,12 @@ test('Bridge piers/pylons, connected underground tunnels, ship clearance, bridge
   assert.equal(isInsideTunnel(320, EXPRESSWAY_TUNNEL_SOUTH_Z), true, 'south bank tunnel');
   assert.equal(isInsideTunnel(0, EXPRESSWAY_Z), false, 'open NH-31');
   assert.equal(isInsideTunnel(210, EXPRESSWAY_TUNNEL_SOUTH_Z), false, 'south bank outside portal');
-  assert.equal(isInsideTunnel(-102, 246), false, 'airport apron');
+  assert.equal(isInsideTunnel(-102, 268), false, 'airport apron');
   assert.equal(isInsideTunnel(0, 0), false, 'downtown');
 
-  // Relocated windsock mast collides at (42, 224) and leaves East Service Road clear
-  assert.equal(resolveCircleBuildings(42, 224, 0.4).hit, true, 'windsock mast at (42, 224) should collide');
-  assert.equal(resolveCircleBuildings(42, 240, 1.5).hit, false, 'east service road at (42, 240) must be clear');
+  // Relocated windsock mast collides at (192, 344) and leaves parallel taxiway clear
+  assert.equal(resolveCircleBuildings(192, 344, 0.4).hit, true, 'windsock mast at (192, 344) should collide');
+  assert.equal(resolveCircleBuildings(192, AIRPORT_TAXIWAY_Z, 1.5).hit, false, 'parallel taxiway must be clear');
 
   // Bridge edge margin keeps tires on deck near edges
   assert.equal(groundHeightAt(-24 + BRIDGE_HALF_WIDTH - 0.5, midZ), getBridgeDeckY(midZ));
@@ -443,17 +482,32 @@ test('Bridge piers/pylons, connected underground tunnels, ship clearance, bridge
   assert.equal(mIds.size, 12);
   assert.ok(MARKET_CHARACTERS.some((c) => c.gender === 'female') && MARKET_CHARACTERS.some((c) => c.gender === 'male'));
   assert.ok(MARKET_PED_LOOPS.length >= 4);
-  assert.ok(JP_GANGA_ROAD_SPLINES.length >= 12);
+  assert.ok(JP_GANGA_ROAD_SPLINES.length >= 14, 'should include both elevated road express loops');
 
-  // 5. Patna Google-Maps-inspired network: Gandhi Maidan & Jagdeo Path roundabouts, NH-922/JP Ganga Path extensions, bypasses, Digha-AIIMS Elevated columns
+  // 5. Patna Google-Maps-inspired network: 4-way intersection roundabouts, NH-922/JP Ganga Path extensions, bypasses, Digha-AIIMS Elevated ramps & columns
+  assert.deepEqual(GANDHI_MAIDAN_POS, { x: 144, z: -72 });
+  assert.deepEqual(JAGDEO_PATH_POS, { x: -240, z: -72 });
   for (const center of [GANDHI_MAIDAN_POS, JAGDEO_PATH_POS]) {
     assert.equal(resolveCircleBuildings(center.x, center.z, 0.5).hit, true, 'roundabout central monument collides');
+    // All 4 cardinal arms feed straight into the roundabout outer edge
+    for (const [dx, dz] of [[0, -24], [0, 24], [-24, 0], [24, 0]]) {
+      assert.equal(isOnRoad(center.x + dx, center.z + dz), true, '4-way arm feeds roundabout');
+    }
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       const rx = center.x + Math.cos(a) * 16.6;
       const rz = center.z + Math.sin(a) * 16.6;
       assert.equal(isOnRoad(rx, rz), true, 'roundabout ring road is drivable');
       assert.equal(resolveCircleBuildings(rx, rz, 1.4).hit, false, 'roundabout ring lane is clear');
+    }
+    // No AI road spline waypoint clips inside either roundabout's central island
+    for (const spline of JP_GANGA_ROAD_SPLINES) {
+      for (const wp of spline.points) {
+        assert.ok(
+          Math.hypot(wp.x - center.x, wp.z - center.z) >= 11.5,
+          `spline ${spline.id} waypoint (${wp.x.toFixed(1)}, ${wp.z.toFixed(1)}) clips roundabout island`,
+        );
+      }
     }
   }
   for (const bx of OUTER_BYPASS_XS) {
@@ -462,6 +516,16 @@ test('Bridge piers/pylons, connected underground tunnels, ship clearance, bridge
     assert.equal(isOnRoad(bx, 72), true, 'JP Ganga Path connects into outer bypass');
     assert.equal(resolveCircleBuildings(bx, 0, 1.4).hit, false, 'outer bypass clear of trees/boulders');
   }
+  // Digha-AIIMS Elevated Road connected North/South ramps + dual-level pass-underneath heights
+  const northMidZ = (DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z + DIGHA_AIIMS_ELEVATED_Z_MIN) * 0.5;
+  const southMidZ = (DIGHA_AIIMS_ELEVATED_Z_MAX + DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z) * 0.5;
+  assert.ok(Math.abs((getElevatedRoadY(DIGHA_AIIMS_ELEVATED_X, DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z) ?? -1) - 0.015) < 0.05, 'north ramp lip flush with NH-31');
+  assert.ok(Math.abs((getElevatedRoadY(DIGHA_AIIMS_ELEVATED_X, DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z) ?? -1) - 0.015) < 0.05, 'south ramp lip flush with JP Ganga Path');
+  assert.ok(Math.abs((getElevatedRoadY(DIGHA_AIIMS_ELEVATED_X, northMidZ) ?? -1) - (DIGHA_AIIMS_ELEVATED_Y + 0.015) * 0.5) < 0.05, 'north ramp rises linearly');
+  assert.ok(Math.abs((getElevatedRoadY(DIGHA_AIIMS_ELEVATED_X, southMidZ) ?? -1) - (DIGHA_AIIMS_ELEVATED_Y + 0.015) * 0.5) < 0.05, 'south ramp descends linearly');
+  assert.equal(getElevatedRoadY(DIGHA_AIIMS_ELEVATED_X, -24), DIGHA_AIIMS_ELEVATED_Y, 'flat viaduct deck elevation');
+  assert.equal(groundHeightAt(DIGHA_AIIMS_ELEVATED_X, -24, 0), 0.0, 'ground lane passes underneath viaduct cleanly');
+  assert.equal(groundHeightAt(DIGHA_AIIMS_ELEVATED_X, -24, DIGHA_AIIMS_ELEVATED_Y), DIGHA_AIIMS_ELEVATED_Y, 'elevated driver stays on viaduct deck');
   for (const bz of DIGHA_AIIMS_BENT_ZS) {
     assert.equal(resolveCircleBuildings(DIGHA_AIIMS_ELEVATED_X - 8.6, bz, 0.4).hit, true, 'elevated west pier collides');
     assert.equal(resolveCircleBuildings(DIGHA_AIIMS_ELEVATED_X + 8.6, bz, 0.4).hit, true, 'elevated east pier collides');

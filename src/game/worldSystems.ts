@@ -67,14 +67,28 @@ export type AircraftPhase =
   | 'climb'
   | 'cruise_orbit'
   | 'approach'
-  | 'touchdown_rollout';
+  | 'touchdown_rollout'
+  | 'taxi_to_parking'
+  | 'parked_deboarding';
+
+export interface AircraftParkingBay {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  doorX: number;
+  doorZ: number;
+  terminalDoorX: number;
+  terminalDoorZ: number;
+  exitTaxiX: number;
+}
 
 export interface AircraftState {
   id: string;
   x: number;
   y: number;
   z: number;
-  yaw: number; // radians; 0 = facing +X eastbound runway
+  yaw: number; // radians; 0 = facing +X eastbound runway, -PI/2 = nose facing North (-Z) terminal
   pitch: number; // radians; positive = nose up
   roll: number; // radians; banking angle
   speed: number; // m/s
@@ -83,6 +97,17 @@ export interface AircraftState {
   gearDown: boolean;
   strobeOn: boolean;
   touchdownJustHappened: boolean;
+  bayId: string;
+  parkingX: number;
+  parkingZ: number;
+  taxiwayZ: number;
+  exitTaxiX: number;
+  passengersDeboarding: boolean;
+  doorOpen: boolean;
+  /** 0..1 progress across the parked turnaround (0..0.55 deboarding, 0.55..1.0 boarding). */
+  deboardProgress: number;
+  /** Captures rollout finish X so taxi_to_parking glides smoothly with zero teleport jump. */
+  turnoffStartX: number;
 }
 
 export interface RiverBoatState {
@@ -106,6 +131,7 @@ export const TRAIN_MAX_SPEED = 30;
 export const TRAIN_STOP_DURATION = 5.5;
 export const TRAIN_MIN_X = -356;
 export const TRAIN_MAX_X = 356;
+export const AIRCRAFT_PARKED_DURATION = 16.0;
 
 export function createTrainState(z: number, startX = -155): TrainState {
   return {
@@ -189,7 +215,12 @@ export function createAircraftState(
   runwayZ: number,
   phase: AircraftPhase = 'taxi',
   phaseTime = 0,
+  bay?: AircraftParkingBay,
+  taxiwayZ = runwayZ - 46,
 ): AircraftState {
+  const parkingX = bay?.x ?? -138;
+  const parkingZ = bay?.z ?? runwayZ - 86;
+  const exitTaxiX = bay?.exitTaxiX ?? 214;
   const state: AircraftState = {
     id,
     x: -175,
@@ -204,8 +235,41 @@ export function createAircraftState(
     gearDown: true,
     strobeOn: true,
     touchdownJustHappened: false,
+    bayId: bay?.id ?? 'default',
+    parkingX,
+    parkingZ,
+    taxiwayZ,
+    exitTaxiX,
+    passengersDeboarding: false,
+    doorOpen: false,
+    deboardProgress: 0,
+    turnoffStartX: exitTaxiX,
   };
-  if (phase === 'cruise_orbit') {
+  if (phase === 'parked_deboarding') {
+    state.x = parkingX;
+    state.z = parkingZ;
+    state.y = 0.42;
+    state.yaw = -Math.PI / 2;
+    state.speed = 0;
+    state.gearDown = true;
+    state.doorOpen = true;
+    state.passengersDeboarding = true;
+    state.deboardProgress = Math.min(1, phaseTime / AIRCRAFT_PARKED_DURATION);
+  } else if (phase === 'taxi_to_parking') {
+    state.x = exitTaxiX;
+    state.z = runwayZ;
+    state.y = 0.42;
+    state.yaw = -Math.PI / 2;
+    state.speed = 9;
+    state.turnoffStartX = exitTaxiX;
+  } else if (phase === 'approach') {
+    state.x = -360;
+    state.y = 42;
+    state.z = runwayZ;
+    state.yaw = 0;
+    state.speed = 50;
+    state.gearDown = true;
+  } else if (phase === 'cruise_orbit') {
     state.x = 60;
     state.y = 74;
     state.z = runwayZ - 210;
@@ -228,21 +292,73 @@ export function stepAircraftState(
   state.phaseTime += dt;
   state.strobeOn = Math.floor(clockSec * 2.4 + state.id.length) % 2 === 0;
 
-  const apronStartX = runwayMinX + 46;
-  const takeoffEndX = runwayMaxX - 58;
+  const departureEntryX = runwayMinX + 44;
+  const takeoffEndX = runwayMaxX - 62;
 
   switch (state.phase) {
-    case 'taxi': {
-      const t = Math.min(1, state.phaseTime / 6.0);
-      state.x = apronStartX - 28 + 28 * t;
-      state.z = runwayZ - 14 * (1 - t);
+    case 'parked_deboarding': {
+      state.x = state.parkingX;
+      state.z = state.parkingZ;
       state.y = 0.42;
-      state.yaw = (1 - t) * -0.45;
+      state.yaw = -Math.PI / 2;
       state.pitch = 0;
       state.roll = 0;
-      state.speed = t < 0.92 ? 7 : 0;
+      state.speed = 0;
       state.gearDown = true;
-      if (state.phaseTime >= 6.5) {
+      state.doorOpen = true;
+      state.passengersDeboarding = true;
+      state.deboardProgress = Math.min(1, state.phaseTime / AIRCRAFT_PARKED_DURATION);
+      if (state.phaseTime >= AIRCRAFT_PARKED_DURATION) {
+        state.phase = 'taxi';
+        state.phaseTime = 0;
+        state.doorOpen = false;
+        state.passengersDeboarding = false;
+        state.deboardProgress = 0;
+      }
+      break;
+    }
+    case 'taxi': {
+      // Smooth pushback from Parking Bay -> Parallel Taxiway -> West Runway Threshold -> Align East
+      const totalDur = 14.0;
+      const t = Math.min(1, state.phaseTime / totalDur);
+      state.doorOpen = false;
+      state.passengersDeboarding = false;
+      state.gearDown = true;
+      state.y = 0.42;
+      state.pitch = 0;
+      state.roll = 0;
+
+      if (t < 0.25) {
+        // Pushback south onto parallel taxiway while nose stays facing north
+        const u = t / 0.25;
+        state.x = state.parkingX;
+        state.z = state.parkingZ + (state.taxiwayZ - state.parkingZ) * u;
+        state.yaw = -Math.PI / 2;
+        state.speed = 4.5;
+      } else if (t < 0.65) {
+        // Taxi west along parallel taxiway to west runway connector
+        const u = (t - 0.25) / 0.4;
+        state.x = state.parkingX + (departureEntryX - state.parkingX) * u;
+        state.z = state.taxiwayZ;
+        state.yaw = Math.PI; // facing West (-X)
+        state.speed = 11.5;
+      } else if (t < 0.88) {
+        // Turn south onto runway 07 threshold connector
+        const u = (t - 0.65) / 0.23;
+        state.x = departureEntryX;
+        state.z = state.taxiwayZ + (runwayZ - state.taxiwayZ) * u;
+        state.yaw = Math.PI / 2; // facing South (+Z)
+        state.speed = 8.5;
+      } else {
+        // Line up eastbound on runway centerline
+        const u = (t - 0.88) / 0.12;
+        state.x = departureEntryX;
+        state.z = runwayZ;
+        state.yaw = (1 - u) * (Math.PI / 2);
+        state.speed = 3.0;
+      }
+
+      if (state.phaseTime >= totalDur) {
         state.phase = 'takeoff_roll';
         state.phaseTime = 0;
         state.z = runwayZ;
@@ -251,13 +367,15 @@ export function stepAircraftState(
       break;
     }
     case 'takeoff_roll': {
+      state.doorOpen = false;
+      state.passengersDeboarding = false;
       state.speed = Math.min(72, state.speed + 12.5 * dt);
       state.x += state.speed * dt;
       state.z = runwayZ;
       state.y = 0.42;
       state.yaw = 0;
       state.roll = 0;
-      const progress = Math.max(0, (state.x - apronStartX) / Math.max(1, takeoffEndX - apronStartX));
+      const progress = Math.max(0, (state.x - departureEntryX) / Math.max(1, takeoffEndX - departureEntryX));
       state.pitch = progress > 0.72 ? Math.min(0.2, (progress - 0.72) * 0.72) : 0;
       state.gearDown = true;
       if (state.x >= takeoffEndX) {
@@ -339,7 +457,7 @@ export function stepAircraftState(
       break;
     }
     case 'touchdown_rollout': {
-      state.speed = Math.max(0, state.speed - 9.2 * dt);
+      state.speed = Math.max(8, state.speed - 9.0 * dt);
       state.x += state.speed * dt;
       state.z = runwayZ;
       state.y = 0.42;
@@ -347,11 +465,58 @@ export function stepAircraftState(
       state.pitch = 0;
       state.roll = 0;
       state.gearDown = true;
-      if (state.speed <= 0.4 || state.x >= runwayMaxX - 36) {
-        state.phase = 'taxi';
+      if (state.x >= state.exitTaxiX || state.x >= runwayMaxX - 38) {
+        state.phase = 'taxi_to_parking';
         state.phaseTime = 0;
-        state.x = apronStartX - 28;
-        state.z = runwayZ - 14;
+        state.turnoffStartX = state.x;
+        state.speed = 11;
+      }
+      break;
+    }
+    case 'taxi_to_parking': {
+      // Glide cleanly off runway -> parallel taxiway -> assigned parking stand facing north terminal!
+      const totalDur = 14.0;
+      const t = Math.min(1, state.phaseTime / totalDur);
+      state.y = 0.42;
+      state.pitch = 0;
+      state.roll = 0;
+      state.gearDown = true;
+      state.doorOpen = false;
+      state.passengersDeboarding = false;
+
+      if (t < 0.25) {
+        // Exit runway north onto parallel taxiway
+        const u = t / 0.25;
+        state.x = state.turnoffStartX;
+        state.z = runwayZ + (state.taxiwayZ - runwayZ) * u;
+        state.yaw = -Math.PI / 2; // North (-Z)
+        state.speed = 10;
+      } else if (t < 0.72) {
+        // Taxi west/east along parallel taxiway directly to the assigned Parking Bay X
+        const u = (t - 0.25) / 0.47;
+        state.x = state.turnoffStartX + (state.parkingX - state.turnoffStartX) * u;
+        state.z = state.taxiwayZ;
+        state.yaw = state.parkingX <= state.turnoffStartX ? Math.PI : 0;
+        state.speed = 12;
+      } else {
+        // Turn nose north into the marked Parking Bay stand and roll smoothly to a full stop
+        const u = (t - 0.72) / 0.28;
+        state.x = state.parkingX;
+        state.z = state.taxiwayZ + (state.parkingZ - state.taxiwayZ) * u;
+        state.yaw = -Math.PI / 2; // nose faces North terminal!
+        state.speed = (1 - u) * 7.5;
+      }
+
+      if (state.phaseTime >= totalDur) {
+        state.x = state.parkingX;
+        state.z = state.parkingZ;
+        state.yaw = -Math.PI / 2;
+        state.speed = 0;
+        state.phase = 'parked_deboarding';
+        state.phaseTime = 0;
+        state.doorOpen = true;
+        state.passengersDeboarding = true;
+        state.deboardProgress = 0;
       }
       break;
     }

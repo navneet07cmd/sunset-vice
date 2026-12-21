@@ -44,10 +44,10 @@ export const RAIL_CROSSING_HALF_GAP = 9.4; // generous 18.8m wide opening for ev
 export const RAILWAY_OHE_MAST_XS = [-288, -264, -216, -168, -120, -96, -48, 0, 48, 96, 120, 168, 216, 264, 288] as const;
 
 // Airport Perimeter Fence (leaves 3 open road gates connecting to South Bank Expressway z=196)
-export const AIRPORT_FENCE_MIN_X = -236;
-export const AIRPORT_FENCE_MAX_X = 256;
+export const AIRPORT_FENCE_MIN_X = -280;
+export const AIRPORT_FENCE_MAX_X = 280;
 export const AIRPORT_FENCE_NORTH_Z = 212;
-export const AIRPORT_FENCE_SOUTH_Z = 282;
+export const AIRPORT_FENCE_SOUTH_Z = 412;
 export const AIRPORT_GATE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [-179, -157], // West Hangar / Bridge x=-168 access gate
   [-36, -12],   // Main Terminal / Bridge x=-24 access gate
@@ -58,13 +58,21 @@ export const MARKET_CENTER = { x: -192, z: -16 } as const;
 export const MARKET_HALF_W = 28;
 export const MARKET_HALF_D = 30;
 
-export const AIRPORT_RUNWAY_Z = 264;
-export const AIRPORT_RUNWAY_MIN_X = -220;
-export const AIRPORT_RUNWAY_MAX_X = 240;
-export const AIRPORT_RUNWAY_HALF_W = 12;
-export const AIRPORT_TERMINAL_POS = { x: -110, z: 224 } as const;
-export const AIRPORT_TOWER_POS = { x: -48, z: 220 } as const;
-export const AIRPORT_HANGAR_POS = { x: -204, z: 228 } as const;
+export const AIRPORT_RUNWAY_Z = 368;
+export const AIRPORT_RUNWAY_MIN_X = -258;
+export const AIRPORT_RUNWAY_MAX_X = 258;
+export const AIRPORT_RUNWAY_HALF_W = 14;
+export const AIRPORT_TAXIWAY_Z = 322;
+export const AIRPORT_TERMINAL_POS = { x: -96, z: 234 } as const;
+export const AIRPORT_TOWER_POS = { x: 24, z: 232 } as const;
+export const AIRPORT_HANGAR_POS = { x: -232, z: 236 } as const;
+
+export const AIRPORT_PARKING_BAYS = [
+  { id: 'gate_1', label: 'G1', x: -138, z: 282, doorX: -142.2, doorZ: 276.5, terminalDoorX: -142.2, terminalDoorZ: 245, exitTaxiX: 214 },
+  { id: 'gate_2', label: 'G2', x: -86, z: 282, doorX: -90.2, doorZ: 276.5, terminalDoorX: -90.2, terminalDoorZ: 245, exitTaxiX: 214 },
+  { id: 'gate_3', label: 'G3', x: -34, z: 282, doorX: -38.2, doorZ: 276.5, terminalDoorX: -38.2, terminalDoorZ: 247, exitTaxiX: 214 },
+  { id: 'gate_4', label: 'G4', x: 112, z: 282, doorX: 107.8, doorZ: 276.5, terminalDoorX: 107.8, terminalDoorZ: 242, exitTaxiX: 214 },
+] as const;
 
 export const MARINA_LAKE_CENTER = { x: 192, z: -162 } as const;
 export const MARINA_LAKE_RX = 34;
@@ -94,27 +102,30 @@ export const WORLD_DISTRICTS: ReadonlyArray<{
   { id: 'tunnel', label: 'Exp. Tunnel', x: -249, z: -130.5, yaw: Math.PI / 2 },
   { id: 'station', label: 'Rail Station', x: -18, z: -193.5, yaw: Math.PI },
   { id: 'market', label: 'Market Bazaar', x: -162.5, z: -19.5, yaw: Math.PI * 0.45 },
-  { id: 'airport', label: 'Airport', x: -102, z: 246, yaw: -Math.PI / 2 },
+  { id: 'airport', label: 'Airport', x: -70, z: 262, yaw: Math.PI },
 ];
 
 export const MAP_BOUND_MIN_X = -320;
 export const MAP_BOUND_MAX_X = 320;
 export const MAP_BOUND_MIN_Z = -280;
-export const MAP_BOUND_MAX_Z = 320;
+export const MAP_BOUND_MAX_Z = 450;
 
 export const ROAD_COORDS = [-72, -24, 24, 72] as const;
 export const OUTER_ROAD_COORDS = [-240, 240] as const;
 export const MID_RING_X_COORDS = [-144, 144] as const;
 export const OUTER_BYPASS_XS = [-298, 298] as const;
-export const GANDHI_MAIDAN_POS = { x: 108, z: -102 } as const;
-export const JAGDEO_PATH_POS = { x: -108, z: -102 } as const;
+export const GANDHI_MAIDAN_POS = { x: 144, z: -72 } as const;
+export const JAGDEO_PATH_POS = { x: -240, z: -72 } as const;
 export const ROUNDABOUT_OUTER_R = 21.0;
 export const ROUNDABOUT_INNER_R = 12.2;
 export const DIGHA_AIIMS_ELEVATED_X = -144;
-export const DIGHA_AIIMS_ELEVATED_Z_MIN = -112;
-export const DIGHA_AIIMS_ELEVATED_Z_MAX = 54;
-export const DIGHA_AIIMS_ELEVATED_Y = 6.6;
-export const DIGHA_AIIMS_BENT_ZS = [-100, -48, 0, 44] as const;
+export const DIGHA_AIIMS_ELEVATED_HALF_W = 5.7;
+export const DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z = -122;
+export const DIGHA_AIIMS_ELEVATED_Z_MIN = -90;
+export const DIGHA_AIIMS_ELEVATED_Z_MAX = 32;
+export const DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z = 64;
+export const DIGHA_AIIMS_ELEVATED_Y = 5.6;
+export const DIGHA_AIIMS_BENT_ZS = [-86, -48, 0, 32] as const;
 export const ROAD_HALF_WIDTH = 7.0;
 export const LANE_OFFSET = 3.2;
 export const SIDEWALK_OUTER_OFFSET = 10.5;
@@ -413,11 +424,11 @@ export const CITY_BUILDINGS: BuildingDef[] = [
   { id: 'exp_north_east', x: 192, z: -102, width: 24, depth: 18, height: 22, style: 'storefront', primaryColor: 0xe5e7eb, accentColor: 0x10b981 },
   { id: 'west_bazaar_house', x: -278, z: -24, width: 18, depth: 22, height: 15, style: 'storefront', primaryColor: 0xf6d4bc, accentColor: 0xf97316, neonSign: { text: 'WEST GATE', color: '#fb923c', facing: 'east' } },
   { id: 'far_east_plaza', x: 278, z: -24, width: 18, depth: 20, height: 18, style: 'art_deco', primaryColor: 0xdbeafe, accentColor: 0x3b82f6, neonSign: { text: 'EAST PLAZA', color: '#60a5fa', facing: 'west' } },
-  { id: 'airport_terminal', x: -110, z: 224, width: 58, depth: 20, height: 14, style: 'glass_tower', primaryColor: 0xe2e8f0, accentColor: 0x0ea5e9, neonSign: { text: 'PATNA AIRPORT', color: '#38bdf8', facing: 'north' } },
-  { id: 'airport_hangar', x: -204, z: 228, width: 32, depth: 20, height: 13, style: 'storefront', primaryColor: 0xcbd5e1, accentColor: 0xf59e0b },
-  { id: 'airport_atc_base', x: -48, z: 220, width: 10, depth: 10, height: 28, style: 'plaza_spire', primaryColor: 0xf1f5f9, accentColor: 0xef4444 },
-  { id: 'south_bank_resort', x: 116, z: 222, width: 26, depth: 16, height: 18, style: 'hotel', primaryColor: 0xf7e1cc, accentColor: 0x14b8a6, neonSign: { text: 'AERO HOTEL', color: '#2dd4bf', facing: 'north' } },
-  { id: 'south_bank_cargo', x: 208, z: 222, width: 24, depth: 16, height: 15, style: 'storefront', primaryColor: 0xd6d3d1, accentColor: 0xf97316 },
+  { id: 'airport_terminal', x: -96, z: 234, width: 100, depth: 22, height: 15, style: 'glass_tower', primaryColor: 0xe2e8f0, accentColor: 0x0ea5e9, neonSign: { text: 'PATNA INTL AIRPORT', color: '#38bdf8', facing: 'north' } },
+  { id: 'airport_hangar', x: -232, z: 236, width: 42, depth: 24, height: 14, style: 'storefront', primaryColor: 0xcbd5e1, accentColor: 0xf59e0b },
+  { id: 'airport_atc_base', x: 24, z: 232, width: 12, depth: 12, height: 32, style: 'plaza_spire', primaryColor: 0xf1f5f9, accentColor: 0xef4444 },
+  { id: 'south_bank_resort', x: 112, z: 232, width: 36, depth: 20, height: 16, style: 'hotel', primaryColor: 0xf7e1cc, accentColor: 0x14b8a6, neonSign: { text: 'GATE 4 · LOUNGE', color: '#2dd4bf', facing: 'south' } },
+  { id: 'south_bank_cargo', x: 228, z: 236, width: 42, depth: 24, height: 15, style: 'storefront', primaryColor: 0xd6d3d1, accentColor: 0xf97316, neonSign: { text: 'AIR CARGO', color: '#fb923c', facing: 'south' } },
 ];
 
 // Sidewalk perimeter loops around each of the 3x3 blocks (9 closed loops for Pedestrian NavMesh)
@@ -509,16 +520,10 @@ export function isOnRoad(x: number, z: number): boolean {
         return true;
       }
     }
-    // Gandhi Maidan (108, -102) & Jagdeo Path (-108, -102) Roundabouts + 4 cardinal feeder roads
+    // Gandhi Maidan (144, -72) & Jagdeo Path (-240, -72) Roundabouts centered on real 4-way intersections
     for (const center of [GANDHI_MAIDAN_POS, JAGDEO_PATH_POS]) {
-      const dx = x - center.x;
-      const dz = z - center.z;
-      const dist = Math.hypot(dx, dz);
+      const dist = Math.hypot(x - center.x, z - center.z);
       if (dist >= ROUNDABOUT_INNER_R && dist <= ROUNDABOUT_OUTER_R) return true;
-      // N/S feeder connecting NH-31 (z=-136) <-> Bailey Rd (z=-72)
-      if (Math.abs(dx) <= 6.2 && z >= EXPRESSWAY_Z && z <= -72) return true;
-      // E/W feeder connecting ±72 <-> ±144 arterials
-      if (Math.abs(dz) <= 6.2 && Math.abs(dx) <= 36) return true;
     }
   }
   // North bank bridge approach connectors (linking z=72 riverside boulevard straight into all 4 bridges)
@@ -546,19 +551,50 @@ export function isOnRoad(x: number, z: number): boolean {
     ) {
       return true;
     }
-    // Main Airport Apron (z=223..252, flush with runway north edge)
-    if (x >= -225 && x <= 25 && z >= 223 && z <= AIRPORT_RUNWAY_Z - AIRPORT_RUNWAY_HALF_W) return true;
-    // Paved East Service Road inside Airport linking East Cargo Gate (x=168) to Main Apron (x=25), clear of runway
-    if (x >= 24 && x <= 179 && z >= 234 && z <= 246) return true;
+    // Huge Main Airport Apron & 4 Parking Stands (z=245..310) + Parallel Taxiway (z=310..334) + Connectors
+    if (x >= -260 && x <= 260 && z >= 245 && z <= 334) return true;
+    // Taxiway connectors between Parallel Taxiway (z=322) and Main Runway (z=368)
+    for (const cx of [-214, 20, 214]) {
+      if (Math.abs(x - cx) <= 14 && z >= 322 && z <= AIRPORT_RUNWAY_Z) return true;
+    }
     for (const [gMin, gMax] of AIRPORT_GATE_RANGES) {
-      const maxGateZ = gMin > 100 ? 246 : 228;
-      if (x >= gMin + 2 && x <= gMax - 2 && z <= maxGateZ) return true;
+      if (x >= gMin + 2 && x <= gMax - 2 && z <= 250) return true;
     }
   }
   return false;
 }
 
-export function groundHeightAt(x: number, z: number): number {
+/**
+ * Returns the driving surface elevation on the Digha–AIIMS Elevated Road or its
+ * connected North/South entrance-exit ramps, or null outside its footprint.
+ */
+export function getElevatedRoadY(x: number, z: number): number | null {
+  if (Math.abs(x - DIGHA_AIIMS_ELEVATED_X) > DIGHA_AIIMS_ELEVATED_HALF_W) return null;
+  if (z >= DIGHA_AIIMS_ELEVATED_Z_MIN && z <= DIGHA_AIIMS_ELEVATED_Z_MAX) {
+    return DIGHA_AIIMS_ELEVATED_Y;
+  }
+  if (z >= DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z && z < DIGHA_AIIMS_ELEVATED_Z_MIN) {
+    const t =
+      (z - DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z) /
+      (DIGHA_AIIMS_ELEVATED_Z_MIN - DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z);
+    return 0.015 + t * (DIGHA_AIIMS_ELEVATED_Y - 0.015);
+  }
+  if (z > DIGHA_AIIMS_ELEVATED_Z_MAX && z <= DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z) {
+    const t =
+      (DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z - z) /
+      (DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z - DIGHA_AIIMS_ELEVATED_Z_MAX);
+    return 0.015 + t * (DIGHA_AIIMS_ELEVATED_Y - 0.015);
+  }
+  return null;
+}
+
+export function groundHeightAt(x: number, z: number, currentY?: number): number {
+  if (currentY !== undefined) {
+    const elevY = getElevatedRoadY(x, z);
+    if (elevY !== null && Math.abs(elevY - currentY) <= 1.8) {
+      return elevY;
+    }
+  }
   if (isOnBridge(x, z, -0.35)) {
     return getBridgeDeckY(z);
   }
@@ -670,13 +706,13 @@ export const OUTER_PINE_TREES: ReadonlyArray<readonly [number, number, number]> 
   [312, -162, 1.25], [312, -98, 1.2], [312, -32, 1.28], [312, 36, 1.15],
   [-276, 184, 1.18], [-226, 184, 1.2], [-118, 184, 1.15], [-76, 184, 1.24],
   [16, 184, 1.18], [120, 184, 1.22], [220, 184, 1.2], [278, 184, 1.26],
-  [-250, 304, 1.3], [-160, 306, 1.2], [-60, 304, 1.28], [40, 306, 1.22],
-  [140, 304, 1.3], [240, 306, 1.2],
+  [-250, 428, 1.3], [-160, 430, 1.2], [-60, 428, 1.28], [40, 430, 1.22],
+  [140, 428, 1.3], [240, 430, 1.2],
 ];
 
 export const BOULDER_SPOTS: ReadonlyArray<readonly [number, number, number]> = [
   [-294, -242, 1.5], [-162, -258, 1.2], [88, -256, 1.45], [286, -244, 1.35],
-  [-312, 62, 1.3], [312, -68, 1.4], [-258, 298, 1.35], [268, 298, 1.4],
+  [-312, 62, 1.3], [312, -68, 1.4], [-258, 426, 1.35], [268, 426, 1.4],
 ];
 
 export const MARKET_STALLS: MarketStallDef[] = [
@@ -870,9 +906,9 @@ export const SOLID_PROP_AABBS: SolidAabb[] = [
   ...EXPRESSWAY_MEDIANS,
   // Solid Airport, Railway Track, and Station Boundary Fences / Walls
   ...ALL_FENCE_SEGMENTS.map((seg) => fenceSegmentToAabb(seg, seg.kind === 'station' ? 0.8 : 0.65)),
-  // Parked Airport Service Tug & Aviation Fuel Tanker (clear of yellow taxiway z=248)
-  { x: -146, z: 236, width: 4.4, depth: 2.3 },
-  { x: -76, z: 230, width: 7.2, depth: 2.8 },
+  // Parked Airport Service Tug & Aviation Fuel Tanker (positioned cleanly in Gate 4 service bay, clear of taxiway & walkways)
+  { x: 64, z: 266, width: 4.4, depth: 2.3 },
+  { x: 146, z: 266, width: 7.2, depth: 2.8 },
 ];
 
 export const SOLID_PROP_CIRCLES: SolidCircle[] = [
@@ -932,8 +968,8 @@ export const SOLID_PROP_CIRCLES: SolidCircle[] = [
     { x: bx - (BRIDGE_HALF_WIDTH + 0.1), z: (OCEAN_START_Z + RIVER_END_Z) * 0.5, radius: 0.95 },
     { x: bx + (BRIDGE_HALF_WIDTH + 0.1), z: (OCEAN_START_Z + RIVER_END_Z) * 0.5, radius: 0.95 },
   ]),
-  // Airport Windsock Mast (positioned north in infield grass, clear of East Service Road z=240)
-  { x: 42, z: 224, radius: 0.32 },
+  // Airport Windsock Mast (north infield near East service apron, clear of runway & taxiway)
+  { x: 192, z: 344, radius: 0.32 },
 ];
 
 export interface CollisionResult {
@@ -1330,6 +1366,11 @@ export const JP_GANGA_ROAD_SPLINES: ClosedRoadSpline[] = [
     { x: 240 - LANE_OFFSET, z: EXPRESSWAY_Z + 5.2 },
     { x: 240 - LANE_OFFSET, z: 72 - LANE_OFFSET },
     { x: 144 + LANE_OFFSET, z: 72 - LANE_OFFSET },
+    { x: 144 + LANE_OFFSET, z: -55 },
+    { x: 144 + 13.5, z: -59.5 },
+    { x: 144 + 16.8, z: -72 },
+    { x: 144 + 13.5, z: -84.5 },
+    { x: 144 + LANE_OFFSET, z: -89 },
     { x: 144 + LANE_OFFSET, z: EXPRESSWAY_Z - 5.2 },
     { x: -240 + LANE_OFFSET, z: EXPRESSWAY_Z - 5.2 },
   ]),
@@ -1346,11 +1387,13 @@ export const JP_GANGA_ROAD_SPLINES: ClosedRoadSpline[] = [
     { x: -144 - LANE_OFFSET, z: 24 - LANE_OFFSET },
     { x: -240 + LANE_OFFSET, z: 24 - LANE_OFFSET },
   ]),
-  // 8. Patna Bazaar Rush-Hour North Loop (drives straight through z=-24 bazaar boulevard westbound!)
+  // 8. Patna Bazaar Rush-Hour North Loop (curves cleanly around Jagdeo Path roundabout ring!)
   createClosedRoadSpline('market_rush_north_loop', [
     { x: -144 - LANE_OFFSET, z: -24 - LANE_OFFSET },
     { x: -240 + LANE_OFFSET, z: -24 - LANE_OFFSET },
-    { x: -240 + LANE_OFFSET, z: -72 + LANE_OFFSET },
+    { x: -240 + LANE_OFFSET, z: -51 },
+    { x: -240 + 13.5, z: -59.5 },
+    { x: -240 + 16.8, z: -72 + LANE_OFFSET },
     { x: -144 - LANE_OFFSET, z: -72 + LANE_OFFSET },
   ]),
   // 9. Connected End-to-End Trans-Mountain Underground Expressway Loop (West Tunnel -> North Mountain -> East Tunnel -> NH-31)
@@ -1375,7 +1418,7 @@ export const JP_GANGA_ROAD_SPLINES: ClosedRoadSpline[] = [
     { x: EXPRESSWAY_TUNNEL_EAST_END_X - 3.6, z: EXPRESSWAY_Z - 4.5 },
     { x: EXPRESSWAY_TUNNEL_EAST_PORTAL_X - 20, z: EXPRESSWAY_Z - 4.5 },
   ]),
-  // 11. Gandhi Maidan Circular Roundabout Loop (108, -102)
+  // 11. Gandhi Maidan Circular Roundabout Loop (144, -72)
   createClosedRoadSpline(
     'gandhi_maidan_roundabout',
     Array.from({ length: 16 }, (_, i) => {
@@ -1383,7 +1426,7 @@ export const JP_GANGA_ROAD_SPLINES: ClosedRoadSpline[] = [
       return { x: GANDHI_MAIDAN_POS.x + Math.cos(a) * 16.6, z: GANDHI_MAIDAN_POS.z + Math.sin(a) * 16.6 };
     }),
   ),
-  // 12. Jagdeo Path / NH-922 Roundabout Loop (-108, -102)
+  // 12. Jagdeo Path / NH-922 Roundabout Loop (-240, -72)
   createClosedRoadSpline(
     'jagdeo_path_roundabout',
     Array.from({ length: 16 }, (_, i) => {
@@ -1391,6 +1434,35 @@ export const JP_GANGA_ROAD_SPLINES: ClosedRoadSpline[] = [
       return { x: JAGDEO_PATH_POS.x + Math.cos(a) * 16.6, z: JAGDEO_PATH_POS.z + Math.sin(a) * 16.6 };
     }),
   ),
+  // 13. Digha–AIIMS Elevated Road Southbound Express Loop (real full-detail cars use North Ramp -> Viaduct -> South Ramp!)
+  createClosedRoadSpline('elevated_southbound_loop', [
+    { x: DIGHA_AIIMS_ELEVATED_X - 2.8, z: EXPRESSWAY_Z + 5.2 },
+    { x: DIGHA_AIIMS_ELEVATED_X - 2.8, z: DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z },
+    { x: DIGHA_AIIMS_ELEVATED_X - 2.8, z: DIGHA_AIIMS_ELEVATED_Z_MIN },
+    { x: DIGHA_AIIMS_ELEVATED_X - 2.8, z: 0 },
+    { x: DIGHA_AIIMS_ELEVATED_X - 2.8, z: DIGHA_AIIMS_ELEVATED_Z_MAX },
+    { x: DIGHA_AIIMS_ELEVATED_X - 2.8, z: DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z },
+    { x: DIGHA_AIIMS_ELEVATED_X - 2.8, z: 72 - LANE_OFFSET },
+    { x: -240 + LANE_OFFSET, z: 72 - LANE_OFFSET },
+    { x: -240 + LANE_OFFSET, z: -51 },
+    { x: -240 + 13.5, z: -59.5 },
+    { x: -240 + 16.8, z: -72 },
+    { x: -240 + 13.5, z: -84.5 },
+    { x: -240 + LANE_OFFSET, z: -89 },
+    { x: -240 + LANE_OFFSET, z: EXPRESSWAY_Z + 5.2 },
+  ]),
+  // 14. Digha–AIIMS Elevated Road Northbound Express Loop (real full-detail cars use South Ramp -> Viaduct -> North Ramp!)
+  createClosedRoadSpline('elevated_northbound_loop', [
+    { x: DIGHA_AIIMS_ELEVATED_X + 2.8, z: 72 + LANE_OFFSET },
+    { x: DIGHA_AIIMS_ELEVATED_X + 2.8, z: DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z },
+    { x: DIGHA_AIIMS_ELEVATED_X + 2.8, z: DIGHA_AIIMS_ELEVATED_Z_MAX },
+    { x: DIGHA_AIIMS_ELEVATED_X + 2.8, z: 0 },
+    { x: DIGHA_AIIMS_ELEVATED_X + 2.8, z: DIGHA_AIIMS_ELEVATED_Z_MIN },
+    { x: DIGHA_AIIMS_ELEVATED_X + 2.8, z: DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z },
+    { x: DIGHA_AIIMS_ELEVATED_X + 2.8, z: EXPRESSWAY_Z - 5.2 },
+    { x: -72 - LANE_OFFSET, z: EXPRESSWAY_Z - 5.2 },
+    { x: -72 - LANE_OFFSET, z: 72 + LANE_OFFSET },
+  ]),
 ];
 
 // Red Traffic-Light Trigger Boxes right before every crosswalk stop line (BP_TrafficLightTrigger equivalent)

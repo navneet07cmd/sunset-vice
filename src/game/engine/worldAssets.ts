@@ -2,18 +2,25 @@ import * as THREE from 'three';
 import {
   AIRPORT_BOUNDARY_SEGMENTS,
   AIRPORT_FENCE_NORTH_Z,
+  AIRPORT_FENCE_SOUTH_Z,
   AIRPORT_GATE_RANGES,
+  AIRPORT_PARKING_BAYS,
   AIRPORT_RUNWAY_HALF_W,
   AIRPORT_RUNWAY_MAX_X,
   AIRPORT_RUNWAY_MIN_X,
   AIRPORT_RUNWAY_Z,
+  AIRPORT_TAXIWAY_Z,
   AIRPORT_TERMINAL_POS,
   AIRPORT_TOWER_POS,
   DIGHA_AIIMS_BENT_ZS,
+  DIGHA_AIIMS_ELEVATED_HALF_W,
+  DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z,
+  DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z,
   DIGHA_AIIMS_ELEVATED_X,
   DIGHA_AIIMS_ELEVATED_Y,
   DIGHA_AIIMS_ELEVATED_Z_MAX,
   DIGHA_AIIMS_ELEVATED_Z_MIN,
+  getElevatedRoadY,
   EXPRESSWAY_HALF_WIDTH,
   EXPRESSWAY_MEDIANS,
   EXPRESSWAY_TUNNEL_EAST_END_X,
@@ -86,7 +93,6 @@ export interface WorldLandmarkArtifacts {
   fountainSpray: THREE.Object3D;
   windsockCone?: THREE.Object3D;
   tunnelFanRotors: THREE.Object3D[];
-  elevatedTrafficCars: { mesh: THREE.Group; laneDir: 1 | -1; z: number; speed: number }[];
 }
 
 function makeWarningStripeTexture(colorA: string, colorB: string): THREE.CanvasTexture {
@@ -515,6 +521,22 @@ function buildPassengerJet(): AircraftRig {
   cockpit.rotation.z = -0.22;
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(20.5, 0.42, 3.16), saffronMat);
   stripe.position.set(0.2, 2.45, 0);
+
+  // Cabin passenger window row & front-left boarding door frame (world port side aligns with airstairs)
+  const winMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.8 });
+  const winStripGeo = new THREE.BoxGeometry(0.45, 0.42, 0.08);
+  for (let wx = -7.5; wx <= 4.0; wx += 1.25) {
+    for (const side of [-1, 1]) {
+      const win = new THREE.Mesh(winStripGeo, winMat);
+      win.position.set(wx, 2.95, side * 1.54);
+      group.add(win);
+    }
+  }
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.82, 0.12), darkMetal);
+  doorFrame.position.set(5.5, 2.55, -1.53);
+  const doorInner = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.62, 0.14), glassMat);
+  doorInner.position.set(5.5, 2.55, -1.54);
+  group.add(doorFrame, doorInner);
 
   const wingGeo = new THREE.BoxGeometry(4.4, 0.34, 11.4);
   const wingL = new THREE.Mesh(wingGeo, whiteMat);
@@ -1989,7 +2011,28 @@ export function buildWorldLandmarks(
     }
   }
 
-  // 4. Working Patna Airport (JPNI) — Runway, Apron, ATC Tower & Jets
+  // 4. Expanded Patna International Airport (JPNI) — Wide Apron, 4 Parking Bays, Parallel Taxiway, ATC Tower & Jets
+  const makeGateBadgeTexture = (label: string): THREE.CanvasTexture => {
+    const cv = document.createElement('canvas');
+    cv.width = 256;
+    cv.height = 256;
+    const ctx = cv.getContext('2d')!;
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(16, 16, 224, 224);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(24, 24, 208, 208);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 124px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 128, 134);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
   const runwayLen = AIRPORT_RUNWAY_MAX_X - AIRPORT_RUNWAY_MIN_X;
   const runwayCenterX = (AIRPORT_RUNWAY_MIN_X + AIRPORT_RUNWAY_MAX_X) * 0.5;
   const runway = new THREE.Mesh(
@@ -2002,28 +2045,67 @@ export function buildWorldLandmarks(
   root.add(runway);
   solidHitMeshes.push(runway);
 
-  // Flush Main Apron (z=223..252) meeting Runway 07/25 north edge (z=252) with ZERO overlap/z-fighting!
-  const apron = new THREE.Mesh(
-    new THREE.PlaneGeometry(250, 29),
-    new THREE.MeshStandardMaterial({ color: 0x3b404a, roughness: 0.86 }),
-  );
+  // Expanded Main Apron (x=-260..260, z=245..334) covering all 4 airplane parking bays & parallel taxiway!
+  const apronMat = new THREE.MeshStandardMaterial({ color: 0x3b404a, roughness: 0.86 });
+  const apron = new THREE.Mesh(new THREE.PlaneGeometry(520, 89), apronMat);
   apron.rotation.x = -Math.PI / 2;
-  apron.position.set(-100, 0.2, 237.5);
+  apron.position.set(0, 0.2, 289.5);
   apron.receiveShadow = true;
   root.add(apron);
   solidHitMeshes.push(apron);
 
-  const rwDashGeo = new THREE.PlaneGeometry(8, 0.75);
+  // Three wide north-south connector taxiways linking parallel taxiway (z=322) to Runway 07/25 (z=368)
+  const taxiConnXs = [-214, 20, 214] as const;
+  const taxiLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const taxiBlueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const taxiConnMat = new THREE.MeshStandardMaterial({ color: 0x323741, roughness: 0.88 });
+  const connLen = AIRPORT_RUNWAY_Z - AIRPORT_TAXIWAY_Z - AIRPORT_RUNWAY_HALF_W + 12;
+  for (const cx of taxiConnXs) {
+    const connSlab = new THREE.Mesh(new THREE.PlaneGeometry(24, connLen), taxiConnMat);
+    connSlab.rotation.x = -Math.PI / 2;
+    connSlab.position.set(cx, 0.205, (334 + (AIRPORT_RUNWAY_Z - AIRPORT_RUNWAY_HALF_W)) * 0.5);
+    connSlab.receiveShadow = true;
+    root.add(connSlab);
+    solidHitMeshes.push(connSlab);
+
+    const cLine = new THREE.Mesh(new THREE.PlaneGeometry(0.45, AIRPORT_RUNWAY_Z - AIRPORT_TAXIWAY_Z), taxiLineMat);
+    cLine.rotation.x = -Math.PI / 2;
+    cLine.position.set(cx, 0.232, (AIRPORT_TAXIWAY_Z + AIRPORT_RUNWAY_Z) * 0.5);
+    root.add(cLine);
+
+    for (const side of [-1, 1]) {
+      for (let lz = 330; lz <= 350; lz += 10) {
+        const bl = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), taxiBlueMat);
+        bl.position.set(cx + side * 11.4, 0.36, lz);
+        root.add(bl);
+      }
+    }
+  }
+
+  // Parallel Taxiway yellow centerline (x=-214..214, z=322) & blue edge lights
+  const taxiHoriz = new THREE.Mesh(new THREE.PlaneGeometry(428, 0.52), taxiLineMat);
+  taxiHoriz.rotation.x = -Math.PI / 2;
+  taxiHoriz.position.set(0, 0.232, AIRPORT_TAXIWAY_Z);
+  root.add(taxiHoriz);
+  for (let tx = -248; tx <= 248; tx += 22) {
+    if (taxiConnXs.some((cx) => Math.abs(tx - cx) < 13)) continue;
+    const bl = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), taxiBlueMat);
+    bl.position.set(tx, 0.36, 333.4);
+    root.add(bl);
+  }
+
+  // Runway 07/25 centerline dashes, threshold keys & edge strobe lights
+  const rwDashGeo = new THREE.PlaneGeometry(10, 0.8);
   rwDashGeo.rotateX(-Math.PI / 2);
-  for (let x = AIRPORT_RUNWAY_MIN_X + 26; x <= AIRPORT_RUNWAY_MAX_X - 26; x += 22) {
+  for (let x = AIRPORT_RUNWAY_MIN_X + 30; x <= AIRPORT_RUNWAY_MAX_X - 30; x += 24) {
     const dash = new THREE.Mesh(rwDashGeo, whiteLineMat);
     dash.position.set(x, 0.245, AIRPORT_RUNWAY_Z);
     root.add(dash);
   }
-  const keyGeo = new THREE.PlaneGeometry(14, 1.15);
+  const keyGeo = new THREE.PlaneGeometry(16, 1.25);
   keyGeo.rotateX(-Math.PI / 2);
-  for (const endX of [AIRPORT_RUNWAY_MIN_X + 12, AIRPORT_RUNWAY_MAX_X - 12]) {
-    for (let kz = -9; kz <= 9; kz += 3) {
+  for (const endX of [AIRPORT_RUNWAY_MIN_X + 14, AIRPORT_RUNWAY_MAX_X - 14]) {
+    for (let kz = -10.5; kz <= 10.5; kz += 3.5) {
       const k = new THREE.Mesh(keyGeo, whiteLineMat);
       k.position.set(endX, 0.246, AIRPORT_RUNWAY_Z + kz);
       root.add(k);
@@ -2032,7 +2114,7 @@ export function buildWorldLandmarks(
 
   const runwayEdgeMats: THREE.MeshBasicMaterial[] = [];
   const rwLightGeo = new THREE.SphereGeometry(0.28, 6, 6);
-  for (let x = AIRPORT_RUNWAY_MIN_X + 6; x <= AIRPORT_RUNWAY_MAX_X - 6; x += 24) {
+  for (let x = AIRPORT_RUNWAY_MIN_X + 8; x <= AIRPORT_RUNWAY_MAX_X - 8; x += 24) {
     const edgeMat = new THREE.MeshBasicMaterial({
       color: x < AIRPORT_RUNWAY_MIN_X + 36 ? 0x22c55e : x > AIRPORT_RUNWAY_MAX_X - 36 ? 0xef4444 : 0xfde047,
     });
@@ -2042,6 +2124,132 @@ export function buildWorldLandmarks(
       l.position.set(x, 0.45, AIRPORT_RUNWAY_Z + side * (AIRPORT_RUNWAY_HALF_W + 1.2));
       root.add(l);
     }
+  }
+
+  // Painted Runway Threshold Numbers ("07" West / "25" East)
+  const num07Tex = makeRunwayNumberTexture('07');
+  const num25Tex = makeRunwayNumberTexture('25');
+  const num07 = new THREE.Mesh(
+    new THREE.PlaneGeometry(16, 12),
+    new THREE.MeshBasicMaterial({ map: num07Tex, transparent: true }),
+  );
+  num07.rotation.x = -Math.PI / 2;
+  num07.rotation.z = -Math.PI / 2;
+  num07.position.set(AIRPORT_RUNWAY_MIN_X + 38, 0.252, AIRPORT_RUNWAY_Z);
+  const num25 = new THREE.Mesh(
+    new THREE.PlaneGeometry(16, 12),
+    new THREE.MeshBasicMaterial({ map: num25Tex, transparent: true }),
+  );
+  num25.rotation.x = -Math.PI / 2;
+  num25.rotation.z = Math.PI / 2;
+  num25.position.set(AIRPORT_RUNWAY_MAX_X - 38, 0.252, AIRPORT_RUNWAY_Z);
+  root.add(num07, num25);
+
+  // 4 Marked Aircraft Parking Bays (G1..G4) with white box borders, yellow T-stop lines, striped walkways & rolling airstairs
+  const walkwayGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 });
+  const stairYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42, metalness: 0.2 });
+  const stairStepMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5, metalness: 0.4 });
+  const bayDarkMat = new THREE.MeshStandardMaterial({ color: 0x2f3540, roughness: 0.88 });
+  for (const bay of AIRPORT_PARKING_BAYS) {
+    // Concrete parking pad
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(34, 38), bayDarkMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(bay.x, 0.208, bay.z);
+    pad.receiveShadow = true;
+    root.add(pad);
+
+    // White parking perimeter box lines
+    const boxW = 30;
+    const boxD = 36;
+    for (const sx of [-boxW * 0.5, boxW * 0.5]) {
+      const sideLine = new THREE.Mesh(new THREE.PlaneGeometry(0.45, boxD), whiteLineMat);
+      sideLine.rotation.x = -Math.PI / 2;
+      sideLine.position.set(bay.x + sx, 0.228, bay.z);
+      root.add(sideLine);
+    }
+    const northBoxLine = new THREE.Mesh(new THREE.PlaneGeometry(boxW, 0.45), whiteLineMat);
+    northBoxLine.rotation.x = -Math.PI / 2;
+    northBoxLine.position.set(bay.x, 0.228, bay.z - boxD * 0.5);
+    root.add(northBoxLine);
+
+    // Yellow lead-in line from parallel taxiway (z=322) straight into nose-wheel stop bar
+    const leadLen = AIRPORT_TAXIWAY_Z - (bay.z - 12);
+    const leadLine = new THREE.Mesh(new THREE.PlaneGeometry(0.42, leadLen), taxiLineMat);
+    leadLine.rotation.x = -Math.PI / 2;
+    leadLine.position.set(bay.x, 0.232, (AIRPORT_TAXIWAY_Z + (bay.z - 12)) * 0.5);
+    root.add(leadLine);
+    const tStopBar = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.65), taxiLineMat);
+    tStopBar.rotation.x = -Math.PI / 2;
+    tStopBar.position.set(bay.x, 0.234, bay.z - 12);
+    root.add(tStopBar);
+
+    // Painted Gate Badge (G1..G4) neatly inside the front of the parking box
+    const badge = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.4, 4.4),
+      new THREE.MeshBasicMaterial({ map: makeGateBadgeTexture(bay.label), transparent: false }),
+    );
+    badge.rotation.x = -Math.PI / 2;
+    badge.rotation.z = Math.PI;
+    badge.position.set(bay.x, 0.235, bay.z - 15.2);
+    root.add(badge);
+
+    // Green/white striped passenger walkway connecting plane airstairs (doorX, doorZ) straight to terminal Arrivals door
+    const walkMidX = (bay.doorX + bay.terminalDoorX) * 0.5;
+    const walkMidZ = (bay.doorZ + bay.terminalDoorZ) * 0.5;
+    const walkDX = bay.terminalDoorX - bay.doorX;
+    const walkDZ = bay.terminalDoorZ - bay.doorZ;
+    const walkLen = Math.hypot(walkDX, walkDZ);
+    const walkYaw = Math.atan2(walkDX, walkDZ);
+    const walkway = new THREE.Mesh(new THREE.PlaneGeometry(3.2, walkLen), walkwayGreenMat);
+    walkway.rotation.x = -Math.PI / 2;
+    walkway.rotation.z = -walkYaw;
+    walkway.position.set(walkMidX, 0.222, walkMidZ);
+    root.add(walkway);
+    for (const side of [-1.45, 1.45]) {
+      const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.18, walkLen), whiteLineMat);
+      edge.rotation.x = -Math.PI / 2;
+      edge.rotation.z = -walkYaw;
+      edge.position.set(walkMidX + Math.cos(walkYaw) * side, 0.228, walkMidZ - Math.sin(walkYaw) * side);
+      root.add(edge);
+    }
+
+    // Mobile rolling boarding airstairs docked right beside the jet's front-left door (bay.x - 1.55, bay.z - 5.5)
+    const stairs = new THREE.Group();
+    const stairBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.45, 1.65), stairYellowMat);
+    stairBase.position.y = 0.45;
+    stairs.add(stairBase);
+    for (let si = 0; si < 7; si++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 1.38), stairStepMat);
+      step.position.set(-1.15 + si * 0.36, 0.65 + si * 0.28, 0);
+      stairs.add(step);
+    }
+    for (const side of [-0.72, 0.72]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.1, 0.09), stairYellowMat);
+      rail.position.set(-0.08, 1.92, side);
+      rail.rotation.z = 0.72;
+      stairs.add(rail);
+    }
+    // Elevated landing deck flush with jet door
+    const topDeck = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.16, 1.55), stairStepMat);
+    topDeck.position.set(1.25, 2.38, 0);
+    stairs.add(topDeck);
+    stairs.position.set(bay.x - 3.3, 0.2, bay.z - 5.5);
+    root.add(stairs);
+  }
+
+  // Tall Apron Floodlight Masts illuminating parking bays & terminal frontage
+  const floodLampMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+  for (const fx of [-202, -112, -14, 72, 162, 224]) {
+    const fPole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 18.5, 8), steelMat);
+    fPole.position.set(fx, 9.4, 250);
+    const fHead = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 0.9, 1.2),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48, metalness: 0.7 }),
+    );
+    fHead.position.set(fx, 18.6, 250);
+    const fGlow = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.55, 0.25), floodLampMat);
+    fGlow.position.set(fx, 18.5, 250.65);
+    root.add(fPole, fHead, fGlow);
   }
 
   // Airport Security Perimeter Fence (Concrete Base + Steel Mesh + Red-White Stripes + Warning Boards)
@@ -2058,14 +2266,13 @@ export function buildWorldLandmarks(
     thickness: 0.55,
   });
 
-  // Airport Connecting Access Roads & Entry Gate Portals linking South Bank Expressway z=196
+  // Airport Connecting Access Roads & Entry Gate Portals linking South Bank Expressway z=196 to Expanded Apron (z=245)
   const accessRoadMat = new THREE.MeshStandardMaterial({ color: 0x333842, roughness: 0.88 });
   const gateLabels = ['WEST HANGAR GATE', 'MAIN TERMINAL · DEPARTURES', 'CARGO & AERO GATE'];
   AIRPORT_GATE_RANGES.forEach(([gMin, gMax], idx) => {
     const gx = (gMin + gMax) * 0.5;
     const gateW = gMax - gMin;
-    // West & Terminal gates meet Main Apron flush (z=223); East Cargo Gate extends to East Service Road (z=246)
-    const roadLen = idx === 2 ? 50 : 28;
+    const roadLen = 52;
     const accessSlab = new THREE.Mesh(new THREE.PlaneGeometry(gateW - 3, roadLen), accessRoadMat);
     accessSlab.rotation.x = -Math.PI / 2;
     accessSlab.position.set(gx, 0.21, SOUTH_BANK_ROAD_Z + roadLen * 0.5);
@@ -2091,83 +2298,24 @@ export function buildWorldLandmarks(
     );
   });
 
-  // Paved East Apron Service Road INSIDE Airport linking East Cargo Gate (x=168) to Main Apron (x=25), clear of runway
-  const eastServiceLen = 154;
-  const eastServiceX = (25 + 179) * 0.5;
-  const eastServiceRoad = new THREE.Mesh(new THREE.PlaneGeometry(eastServiceLen, 12), accessRoadMat);
-  eastServiceRoad.rotation.x = -Math.PI / 2;
-  eastServiceRoad.position.set(eastServiceX, 0.208, 240);
-  eastServiceRoad.receiveShadow = true;
-  root.add(eastServiceRoad);
-  solidHitMeshes.push(eastServiceRoad);
-  for (let rx = 34; rx <= 170; rx += 12) {
-    const dash = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 0.24), yellowLineMat);
-    dash.rotation.x = -Math.PI / 2;
-    dash.position.set(rx, 0.226, 240);
-    root.add(dash);
-  }
-  for (const edgeOff of [-5.5, 5.5]) {
-    const edgeL = new THREE.Mesh(new THREE.PlaneGeometry(eastServiceLen, 0.2), whiteLineMat);
-    edgeL.rotation.x = -Math.PI / 2;
-    edgeL.position.set(eastServiceX, 0.226, 240 + edgeOff);
-    root.add(edgeL);
-  }
-
-  // Airport Restricted Area Warning Signs around perimeter
-  for (const sx of [-195, -95, 45, 110, 215]) {
+  // Airport Restricted Area Warning Signs around north & south perimeter
+  for (const sx of [-215, -95, 45, 110, 215]) {
     root.add(
       buildBoundarySign('RESTRICTED AREA', 'AIRPORT BOUNDARY · NO ENTRY', '#991b1b', '#f8fafc', sx, 0.2, AIRPORT_FENCE_NORTH_Z - 1.2, Math.PI, 2.5),
     );
     root.add(
-      buildBoundarySign('RESTRICTED AREA', 'AIRPORT BOUNDARY · NO ENTRY', '#991b1b', '#f8fafc', sx, 0.2, 280.4, 0, 2.5),
+      buildBoundarySign('RESTRICTED AREA', 'AIRPORT BOUNDARY · NO ENTRY', '#991b1b', '#f8fafc', sx, 0.2, AIRPORT_FENCE_SOUTH_Z - 1.6, 0, 2.5),
     );
   }
 
-  // Painted Runway Threshold Numbers ("07" West / "25" East) & Yellow Taxiway Centerlines
-  const num07Tex = makeRunwayNumberTexture('07');
-  const num25Tex = makeRunwayNumberTexture('25');
-  const num07 = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 10),
-    new THREE.MeshBasicMaterial({ map: num07Tex, transparent: true }),
-  );
-  num07.rotation.x = -Math.PI / 2;
-  num07.rotation.z = -Math.PI / 2;
-  num07.position.set(AIRPORT_RUNWAY_MIN_X + 34, 0.252, AIRPORT_RUNWAY_Z);
-  const num25 = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 10),
-    new THREE.MeshBasicMaterial({ map: num25Tex, transparent: true }),
-  );
-  num25.rotation.x = -Math.PI / 2;
-  num25.rotation.z = Math.PI / 2;
-  num25.position.set(AIRPORT_RUNWAY_MAX_X - 34, 0.252, AIRPORT_RUNWAY_Z);
-  root.add(num07, num25);
-
-  const taxiLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-  const taxiBlueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const taxiHoriz = new THREE.Mesh(new THREE.PlaneGeometry(210, 0.45), taxiLineMat);
-  taxiHoriz.rotation.x = -Math.PI / 2;
-  taxiHoriz.position.set(-100, 0.232, 248);
-  root.add(taxiHoriz);
-  for (const tx of [-174, -24]) {
-    const conn = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 16), taxiLineMat);
-    conn.rotation.x = -Math.PI / 2;
-    conn.position.set(tx, 0.232, 256);
-    root.add(conn);
-  }
-  for (let tx = -205; tx <= 10; tx += 18) {
-    const bl = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), taxiBlueMat);
-    bl.position.set(tx, 0.36, 252);
-    root.add(bl);
-  }
-
-  // Airport Terminal Cantilevered Glass Departure Canopy
+  // Expanded Terminal Cantilevered Glass Departure Canopy & Roof Sign
   const termRoof = new THREE.Mesh(
-    new THREE.BoxGeometry(66, 1.2, 26),
+    new THREE.BoxGeometry(106, 1.35, 26),
     new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.45 }),
   );
   termRoof.position.set(AIRPORT_TERMINAL_POS.x, 14.8, AIRPORT_TERMINAL_POS.z);
   const termAwning = new THREE.Mesh(
-    new THREE.BoxGeometry(44, 0.45, 8.5),
+    new THREE.BoxGeometry(88, 0.45, 8.5),
     new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.2, metalness: 0.72, transparent: true, opacity: 0.78 }),
   );
   termAwning.position.set(AIRPORT_TERMINAL_POS.x, 5.2, AIRPORT_TERMINAL_POS.z + 13.8);
@@ -2175,23 +2323,22 @@ export function buildWorldLandmarks(
     '#0284c7',
     '#f8fafc',
     '#facc15',
-    'PATNA AIRPORT · JPNI',
-    'DEPARTURES  ·  ARRIVALS  ·  RUNWAY 07/25',
+    'PATNA INTERNATIONAL AIRPORT · JPNI',
+    'ARRIVALS · DEPARTURES · GATES G1–G4 · RUNWAY 07/25',
   );
   const termSign = new THREE.Mesh(
-    new THREE.BoxGeometry(20, 4.0, 0.3),
-    new THREE.MeshStandardMaterial({ map: termSignTex, emissive: 0xffffff, emissiveMap: termSignTex, emissiveIntensity: 0.25 }),
+    new THREE.BoxGeometry(30, 4.4, 0.3),
+    new THREE.MeshStandardMaterial({ map: termSignTex, emissive: 0xffffff, emissiveMap: termSignTex, emissiveIntensity: 0.28 }),
   );
-  termSign.position.set(AIRPORT_TERMINAL_POS.x, 17.6, AIRPORT_TERMINAL_POS.z + 11);
-  // Structural steel columns grounding the departure canopy & anchoring the roof sign into termRoof
-  for (const colOffX of [-18, -6, 6, 18]) {
+  termSign.position.set(AIRPORT_TERMINAL_POS.x, 17.8, AIRPORT_TERMINAL_POS.z + 11.2);
+  for (const colOffX of [-36, -18, 0, 18, 36]) {
     const canopyCol = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 4.8, 8), steelMat);
     canopyCol.position.set(AIRPORT_TERMINAL_POS.x + colOffX, 2.6, AIRPORT_TERMINAL_POS.z + 17.0);
     root.add(canopyCol);
   }
-  for (const strutOffX of [-7.5, 7.5]) {
+  for (const strutOffX of [-11.5, 11.5]) {
     const signStrut = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.6, 0.45), steelMat);
-    signStrut.position.set(AIRPORT_TERMINAL_POS.x + strutOffX, 15.8, AIRPORT_TERMINAL_POS.z + 11);
+    signStrut.position.set(AIRPORT_TERMINAL_POS.x + strutOffX, 15.8, AIRPORT_TERMINAL_POS.z + 11.2);
     root.add(signStrut);
   }
   root.add(termRoof, termAwning, termSign);
@@ -2203,7 +2350,7 @@ export function buildWorldLandmarks(
   const tugCab = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.9, 1.9), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2, metalness: 0.7 }));
   tugCab.position.set(0.5, 1.8, 0);
   tug.add(tugBody, tugCab);
-  tug.position.set(-146, 0.22, 236);
+  tug.position.set(64, 0.22, 266);
   root.add(tug);
 
   const tanker = new THREE.Group();
@@ -2215,14 +2362,14 @@ export function buildWorldLandmarks(
   const tankCab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.9, 2.3), new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.42 }));
   tankCab.position.set(2.45, 1.5, 0);
   tanker.add(tankChassis, tankCyl, tankCab);
-  tanker.position.set(-76, 0.22, 230);
+  tanker.position.set(146, 0.22, 266);
   root.add(tanker);
 
-  // Airport Windsock Mast & Animated Striped Cone (placed in north infield grass, clear of East Service Road z=240)
+  // Airport Windsock Mast & Animated Striped Cone (in infield grass between taxiway and runway)
   const wsPole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 7.6, 8), steelMat);
-  wsPole.position.set(42, 4.0, 224);
+  wsPole.position.set(192, 4.0, 344);
   const windsockCone = new THREE.Group();
-  windsockCone.position.set(42, 7.5, 224);
+  windsockCone.position.set(192, 7.5, 344);
   for (let i = 0; i < 4; i++) {
     const seg = new THREE.Mesh(
       new THREE.CylinderGeometry(0.42 - i * 0.06, 0.36 - i * 0.06, 0.75, 10),
@@ -2261,7 +2408,13 @@ export function buildWorldLandmarks(
 
   const jet1 = buildPassengerJet();
   const jet2 = buildPassengerJet();
-  root.add(jet1.group, jet2.group);
+  const jet3 = buildPassengerJet();
+  // Static regional jet parked nose-in at Gate 4 so apron feels busy and realistic immediately
+  const parkedJetG4 = buildPassengerJet();
+  const g4Bay = AIRPORT_PARKING_BAYS[3];
+  parkedJetG4.group.position.set(g4Bay.x, 0.22, g4Bay.z);
+  parkedJetG4.group.rotation.set(0, Math.PI / 2, 0, 'YXZ');
+  root.add(jet1.group, jet2.group, jet3.group, parkedJetG4.group);
 
   // 5. Animated Ganga River Ferries & East Valley Marina Lake
   const riverBoatGroups = [
@@ -2332,9 +2485,16 @@ export function buildWorldLandmarks(
       solidHitMeshes.push(extDeck);
 
       for (let dx = -24; dx <= 24; dx += 12) {
+        const dashX = segX + dx;
+        if (
+          ewZ === -72 &&
+          [GANDHI_MAIDAN_POS, JAGDEO_PATH_POS].some((c) => Math.abs(dashX - c.x) < ROUNDABOUT_OUTER_R + 1.8)
+        ) {
+          continue;
+        }
         const dash = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.22), yellowLineMat);
         dash.rotation.x = -Math.PI / 2;
-        dash.position.set(segX + dx, 0.036, ewZ);
+        dash.position.set(dashX, 0.036, ewZ);
         root.add(dash);
       }
       for (const ezOff of [-extRoadHalf + 0.55, extRoadHalf - 0.55]) {
@@ -2373,7 +2533,8 @@ export function buildWorldLandmarks(
     }
   }
 
-  // 2. Iconic Civic Roundabouts: Gandhi Maidan (108, -102) & Jagdeo Path (-108, -102)
+  // 2. Iconic Civic Roundabouts centered on real 4-way intersections:
+  //    Gandhi Maidan (144, -72) & Jagdeo Path (-240, -72)
   const buildRoundabout = (
     cx: number,
     cz: number,
@@ -2381,48 +2542,62 @@ export function buildWorldLandmarks(
     subtitle: string,
     isGandhiMaidan: boolean,
   ) => {
-    // 4 Cardinal Feeder Roads connecting cleanly into NH-31 (-136), Bailey Rd (-72), ±72 & ±144
-    const nsFeeder = new THREE.Mesh(new THREE.PlaneGeometry(12.4, 64), hwMat);
-    nsFeeder.rotation.x = -Math.PI / 2;
-    nsFeeder.position.set(cx, 0.014, -104);
-    const ewFeeder = new THREE.Mesh(new THREE.PlaneGeometry(72, 12.4), hwMat);
-    ewFeeder.rotation.x = -Math.PI / 2;
-    ewFeeder.position.set(cx, 0.014, cz);
-    root.add(nsFeeder, ewFeeder);
-    solidHitMeshes.push(nsFeeder, ewFeeder);
-
-    // Asphalt circular ring road
-    const ringGeo = new THREE.RingGeometry(ROUNDABOUT_INNER_R, ROUNDABOUT_OUTER_R, 48);
+    // Asphalt circular ring road lifted cleanly above underlying 4-way road dashes (0.026..0.036)
+    const ringGeo = new THREE.RingGeometry(ROUNDABOUT_INNER_R, ROUNDABOUT_OUTER_R, 56);
     const ringMesh = new THREE.Mesh(ringGeo, makeTunRoadMat(6, 2));
     ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.set(cx, 0.022, cz);
+    ringMesh.position.set(cx, 0.068, cz);
     ringMesh.receiveShadow = true;
     root.add(ringMesh);
     solidHitMeshes.push(ringMesh);
 
-    // Dashed circular lane divider & crisp outer/inner curbs
+    // Outer white ring border & dashed circular lane divider
+    const outerLine = new THREE.Mesh(
+      new THREE.RingGeometry(ROUNDABOUT_OUTER_R - 0.35, ROUNDABOUT_OUTER_R, 56),
+      whiteLineMat,
+    );
+    outerLine.rotation.x = -Math.PI / 2;
+    outerLine.position.set(cx, 0.088, cz);
+    root.add(outerLine);
+
     const midR = (ROUNDABOUT_INNER_R + ROUNDABOUT_OUTER_R) * 0.5;
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
-      const d = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.2), whiteLineMat);
+      const d = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.2), whiteLineMat);
       d.rotation.x = -Math.PI / 2;
       d.rotation.z = -a + Math.PI / 2;
-      d.position.set(cx + Math.cos(a) * midR, 0.045, cz + Math.sin(a) * midR);
+      d.position.set(cx + Math.cos(a) * midR, 0.092, cz + Math.sin(a) * midR);
       root.add(d);
     }
 
+    // Crisp zebra crosswalk bars on all 4 cardinal entering arms just outside the ring
+    const cwDist = ROUNDABOUT_OUTER_R + 2.2;
+    for (const dir of [-1, 1] as const) {
+      for (let off = -5.0; off <= 5.0; off += 2.0) {
+        const barNS = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 2.4), whiteLineMat);
+        barNS.rotation.x = -Math.PI / 2;
+        barNS.position.set(cx + off, 0.072, cz + dir * cwDist);
+        root.add(barNS);
+
+        const barEW = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.65), whiteLineMat);
+        barEW.rotation.x = -Math.PI / 2;
+        barEW.position.set(cx + dir * cwDist, 0.072, cz + off);
+        root.add(barEW);
+      }
+    }
+
     const innerCurb = new THREE.Mesh(
-      new THREE.TorusGeometry(ROUNDABOUT_INNER_R + 0.1, 0.28, 6, 48),
+      new THREE.TorusGeometry(ROUNDABOUT_INNER_R + 0.1, 0.3, 6, 56),
       heritageCurbMat,
     );
     innerCurb.rotation.x = Math.PI / 2;
-    innerCurb.position.set(cx, 0.18, cz);
+    innerCurb.position.set(cx, 0.2, cz);
     root.add(innerCurb);
 
     // Lush central civic park lawn
-    const lawn = new THREE.Mesh(new THREE.CircleGeometry(ROUNDABOUT_INNER_R, 40), patnaLawnMat);
+    const lawn = new THREE.Mesh(new THREE.CircleGeometry(ROUNDABOUT_INNER_R, 48), patnaLawnMat);
     lawn.rotation.x = -Math.PI / 2;
-    lawn.position.set(cx, 0.14, cz);
+    lawn.position.set(cx, 0.16, cz);
     lawn.receiveShadow = true;
     root.add(lawn);
     solidHitMeshes.push(lawn);
@@ -2430,31 +2605,31 @@ export function buildWorldLandmarks(
     // Central Monument Landmark
     if (isGandhiMaidan) {
       const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 0.65, 16), marbleMat);
-      base.position.set(cx, 0.45, cz);
+      base.position.set(cx, 0.48, cz);
       const step2 = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 0.6, 16), sandstoneMat);
-      step2.position.set(cx, 1.05, cz);
+      step2.position.set(cx, 1.08, cz);
       const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.55, 5.2, 12), marbleMat);
-      spire.position.set(cx, 3.9, cz);
+      spire.position.set(cx, 3.92, cz);
       const finial = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 10), goldAccentMat);
-      finial.position.set(cx, 6.65, cz);
+      finial.position.set(cx, 6.68, cz);
       // Tall civic mast with saffron/white/green flag colors
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.2, 8), steelMat);
-      pole.position.set(cx + 4.4, 3.1, cz);
+      pole.position.set(cx + 4.4, 3.12, cz);
       const flagS = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.42, 0.06), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
-      flagS.position.set(cx + 5.5, 5.75, cz);
+      flagS.position.set(cx + 5.5, 5.77, cz);
       const flagW = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.42, 0.06), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
-      flagW.position.set(cx + 5.5, 5.33, cz);
+      flagW.position.set(cx + 5.5, 5.35, cz);
       const flagG = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.42, 0.06), new THREE.MeshBasicMaterial({ color: 0x16a34a }));
-      flagG.position.set(cx + 5.5, 4.91, cz);
+      flagG.position.set(cx + 5.5, 4.93, cz);
       root.add(base, step2, spire, finial, pole, flagS, flagW, flagG);
     } else {
       const base = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.0, 0.6, 12), sandstoneMat);
-      base.position.set(cx, 0.42, cz);
+      base.position.set(cx, 0.44, cz);
       const clock = new THREE.Mesh(new THREE.BoxGeometry(1.8, 4.6, 1.8), marbleMat);
-      clock.position.set(cx, 3.0, cz);
+      clock.position.set(cx, 3.02, cz);
       const cap = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.4, 4), goldAccentMat);
       cap.rotation.y = Math.PI / 4;
-      cap.position.set(cx, 6.0, cz);
+      cap.position.set(cx, 6.02, cz);
       root.add(base, clock, cap);
     }
 
@@ -2462,21 +2637,21 @@ export function buildWorldLandmarks(
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), steelMat);
-      post.position.set(cx + Math.cos(a) * (ROUNDABOUT_INNER_R - 1.4), 1.0, cz + Math.sin(a) * (ROUNDABOUT_INNER_R - 1.4));
+      post.position.set(cx + Math.cos(a) * (ROUNDABOUT_INNER_R - 1.4), 1.02, cz + Math.sin(a) * (ROUNDABOUT_INNER_R - 1.4));
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), lampGlowMat);
-      bulb.position.set(post.position.x, 1.98, post.position.z);
+      bulb.position.set(post.position.x, 2.0, post.position.z);
       root.add(post, bulb);
     }
 
-    // Clean elevated roadside civic sign facing south onto Bailey Rd
+    // Clean elevated roadside civic sign seated inside the central green lawn facing south
     const sTex = makeBannerTexture('#14532d', '#f8fafc', '#fde047', title, subtitle);
     const sBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(9.6, 1.8, 0.24),
-      new THREE.MeshStandardMaterial({ map: sTex, emissive: 0xffffff, emissiveMap: sTex, emissiveIntensity: 0.22 }),
+      new THREE.BoxGeometry(9.2, 1.75, 0.24),
+      new THREE.MeshStandardMaterial({ map: sTex, emissive: 0xffffff, emissiveMap: sTex, emissiveIntensity: 0.24 }),
     );
-    sBoard.position.set(cx, 3.4, cz + 7.2);
+    sBoard.position.set(cx, 3.4, cz + 6.8);
     const sPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 3.2, 6), steelMat);
-    sPost.position.set(cx, 1.7, cz + 7.2);
+    sPost.position.set(cx, 1.7, cz + 6.8);
     root.add(sBoard, sPost);
   };
 
@@ -2484,55 +2659,200 @@ export function buildWorldLandmarks(
     GANDHI_MAIDAN_POS.x,
     GANDHI_MAIDAN_POS.z,
     'GANDHI MAIDAN',
-    'PATNA CENTRAL ROUNDABOUT · NH-922',
+    'PATNA 4-WAY ROUNDABOUT · NH-922',
     true,
   );
   buildRoundabout(
     JAGDEO_PATH_POS.x,
     JAGDEO_PATH_POS.z,
     'JAGDEO PATH · NH-922',
-    'DIGHA–AIIMS ELEVATED CORRIDOR',
+    'PATNA 4-WAY ROUNDABOUT · MARKET RD',
     false,
   );
 
-  // 3. Digha-AIIMS Elevated Flyover Viaduct (straddling x=-144 safely on wide portal bents!)
+  // 3. Digha–AIIMS Elevated Flyover Viaduct with connected North & South Entrance/Exit Ramps
   const elevX = DIGHA_AIIMS_ELEVATED_X;
   const elevY = DIGHA_AIIMS_ELEVATED_Y;
   const elevZMin = DIGHA_AIIMS_ELEVATED_Z_MIN;
   const elevZMax = DIGHA_AIIMS_ELEVATED_Z_MAX;
+  const rampNStartZ = DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z;
+  const rampSEndZ = DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z;
   const elevLen = elevZMax - elevZMin;
   const elevMidZ = (elevZMin + elevZMax) * 0.5;
-  const elevW = 11.4;
+  const elevW = DIGHA_AIIMS_ELEVATED_HALF_W * 2;
+  const elevDeckTarmacMat = makeTunRoadMat(1, Math.max(1, elevLen / 18));
 
-  // Box-girder concrete deck & dark tarmac driving surface
+  // Flat elevated box-girder deck & dark tarmac driving surface
   const elevGirder = new THREE.Mesh(new THREE.BoxGeometry(elevW, 0.9, elevLen), viaductMat);
   elevGirder.position.set(elevX, elevY - 0.45, elevMidZ);
   root.add(elevGirder);
+  solidHitMeshes.push(elevGirder);
 
-  const elevRoad = new THREE.Mesh(
-    new THREE.PlaneGeometry(elevW - 0.8, elevLen),
-    makeTunRoadMat(1, Math.max(1, elevLen / 18)),
-  );
+  const elevRoad = new THREE.Mesh(new THREE.PlaneGeometry(elevW - 0.8, elevLen + 0.1), elevDeckTarmacMat);
   elevRoad.rotation.x = -Math.PI / 2;
   elevRoad.position.set(elevX, elevY + 0.02, elevMidZ);
   root.add(elevRoad);
+  solidHitMeshes.push(elevRoad);
 
-  // Parapet safety walls & double-yellow centerline
-  for (const side of [-1, 1]) {
-    const parapet = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.95, elevLen), viaductParapetMat);
-    parapet.position.set(elevX + side * (elevW * 0.5 - 0.22), elevY + 0.45, elevMidZ);
+  // Parapet safety walls, white edge lines & double-yellow centerline along flat viaduct
+  for (const side of [-1, 1] as const) {
+    const parapet = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.98, elevLen), viaductParapetMat);
+    parapet.position.set(elevX + side * (elevW * 0.5 - 0.22), elevY + 0.49, elevMidZ);
     root.add(parapet);
+
+    const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.2, elevLen), whiteLineMat);
+    edge.rotation.x = -Math.PI / 2;
+    edge.position.set(elevX + side * (elevW * 0.5 - 0.85), elevY + 0.04, elevMidZ);
+    root.add(edge);
   }
   for (const offX of [-0.22, 0.22]) {
-    const cl = new THREE.Mesh(new THREE.PlaneGeometry(0.16, elevLen - 4), yellowLineMat);
+    const cl = new THREE.Mesh(new THREE.PlaneGeometry(0.16, elevLen), yellowLineMat);
     cl.rotation.x = -Math.PI / 2;
-    cl.position.set(elevX + offX, elevY + 0.04, elevMidZ);
+    cl.position.set(elevX + offX, elevY + 0.042, elevMidZ);
     root.add(cl);
   }
 
+  // Helper to build a solid sloped concrete ramp with retaining walls, parapets, tarmac, markings, and apron
+  const buildElevatedRamp = (
+    zLow: number,
+    zHigh: number,
+    apronOuterZ: number,
+    title: string,
+    subtitle: string,
+    arrowDir: 1 | -1,
+  ) => {
+    const run = Math.abs(zHigh - zLow);
+    const rise = elevY - 0.015;
+    const slopeLen = Math.hypot(run, rise);
+    const slopeAngle = Math.atan2(rise, run); // positive magnitude
+    const midZ = (zLow + zHigh) * 0.5;
+    const midY = (0.015 + elevY) * 0.5;
+    // Direction sign: north ramp rises as +Z increases (zLow=-122 -> zHigh=-90); south rises as -Z increases
+    const risingWithZ = zHigh > zLow;
+    // In Three.js right-hand coords, a plane initially lying flat (normal +Y) tilted by rotX:
+    //   rotX < 0 lifts the -Z edge and drops +Z; rotX > 0 drops -Z and lifts +Z.
+    const pitchX = risingWithZ ? -slopeAngle : slopeAngle;
+
+    // Ground approach apron seamlessly bridging NH-31 (z=-125.5) / JP Ganga Path (z=65) to ramp lip
+    const apronLen = Math.abs(zLow - apronOuterZ) + 1.2;
+    const apronMidZ = (zLow + apronOuterZ) * 0.5;
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(elevW, apronLen), hwMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(elevX, 0.018, apronMidZ);
+    apron.receiveShadow = true;
+    root.add(apron);
+    solidHitMeshes.push(apron);
+
+    // Solid concrete wedge embankment beneath the ramp (closed side retaining walls + underside)
+    const wedgeShape = new THREE.Shape();
+    wedgeShape.moveTo(0, 0);
+    wedgeShape.lineTo(run, 0);
+    if (risingWithZ) {
+      wedgeShape.lineTo(run, elevY - 0.02);
+    } else {
+      wedgeShape.lineTo(0, elevY - 0.02);
+    }
+    wedgeShape.closePath();
+    const wedgeGeo = new THREE.ExtrudeGeometry(wedgeShape, { depth: elevW, bevelEnabled: false });
+    // Local shape X maps to world Z (via -Math.PI/2 Y rotation: local +X -> world +Z, local +Z -> world -X)
+    wedgeGeo.rotateY(-Math.PI / 2);
+    // After rotateY(-PI/2): local x in [0,run] -> world z in [0,run]; local z in [0,elevW] -> world x in [-elevW,0]
+    const zMinW = Math.min(zLow, zHigh);
+    const wedgeMesh = new THREE.Mesh(wedgeGeo, viaductMat);
+    wedgeMesh.position.set(elevX + elevW * 0.5, 0.0, zMinW);
+    root.add(wedgeMesh);
+    solidHitMeshes.push(wedgeMesh);
+
+    // Sloped dark-tarmac driving surface
+    const rampRoadMat = makeTunRoadMat(1, 2.2);
+    const rampRoad = new THREE.Mesh(new THREE.PlaneGeometry(elevW - 0.8, slopeLen + 0.16), rampRoadMat);
+    rampRoad.rotation.x = -Math.PI / 2 + pitchX;
+    rampRoad.position.set(elevX, midY + 0.02, midZ);
+    rampRoad.receiveShadow = true;
+    root.add(rampRoad);
+    solidHitMeshes.push(rampRoad);
+
+    // Sloped concrete side parapets, white edge lines & double-yellow centerline
+    const rampGroup = new THREE.Group();
+    rampGroup.position.set(elevX, midY, midZ);
+    rampGroup.rotation.x = pitchX;
+    for (const side of [-1, 1] as const) {
+      const pRail = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.96, slopeLen), viaductParapetMat);
+      pRail.position.set(side * (elevW * 0.5 - 0.22), 0.48, 0);
+      rampGroup.add(pRail);
+
+      // Subtle reflective curb chevrons on ramp parapet top
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.12, slopeLen - 0.4),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
+      );
+      strip.position.set(side * (elevW * 0.5 - 0.24), 0.98, 0);
+      rampGroup.add(strip);
+
+      const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.2, slopeLen), whiteLineMat);
+      edge.rotation.x = -Math.PI / 2;
+      edge.position.set(side * (elevW * 0.5 - 0.85), 0.04, 0);
+      rampGroup.add(edge);
+    }
+    for (const offX of [-0.22, 0.22]) {
+      const cl = new THREE.Mesh(new THREE.PlaneGeometry(0.16, slopeLen), yellowLineMat);
+      cl.rotation.x = -Math.PI / 2;
+      cl.position.set(offX, 0.045, 0);
+      rampGroup.add(cl);
+    }
+    // Painted white lane arrows matching right-hand traffic: entry points uphill, exit points onto highway
+    const addLaneArrow = (laneX: number, localZ: number, dirZ: 1 | -1) => {
+      const shaft = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 2.2), whiteLineMat);
+      shaft.rotation.x = -Math.PI / 2;
+      shaft.position.set(laneX, 0.05, localZ);
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.15, 3), whiteLineMat);
+      head.rotation.x = dirZ === 1 ? Math.PI / 2 : -Math.PI / 2;
+      head.scale.set(1, 1, 0.05);
+      head.position.set(laneX, 0.06, localZ + dirZ * 1.45);
+      rampGroup.add(shaft, head);
+    };
+    const entryLaneX = -arrowDir * 2.8;
+    const exitLaneX = arrowDir * 2.8;
+    addLaneArrow(entryLaneX, -arrowDir * slopeLen * 0.28, arrowDir);
+    addLaneArrow(exitLaneX, -arrowDir * slopeLen * 0.28, -arrowDir as 1 | -1);
+    root.add(rampGroup);
+
+    // Entrance/Exit overhead highway portal gantry seated right at the ramp mouth
+    const gantry = buildSignGantry(
+      title,
+      subtitle,
+      elevW + 1.8,
+      '#0c4a6e',
+      '#fde047',
+      elevX,
+      zLow,
+      arrowDir === 1 ? Math.PI : 0,
+    );
+    root.add(gantry);
+  };
+
+  // North Ramp: meets NH-31 Expressway south edge (z=-125.5) -> climbs smoothly to z=-90 (y=5.6)
+  buildElevatedRamp(
+    rampNStartZ,
+    elevZMin,
+    EXPRESSWAY_Z + EXPRESSWAY_HALF_WIDTH,
+    '↑ DIGHA–AIIMS FLYOVER ENTRY',
+    'NON-STOP TO JP GANGA PATH · RAMP',
+    1,
+  );
+  // South Ramp: climbs smoothly from JP Ganga Path north edge (z=65) -> crest z=32 (y=5.6)
+  buildElevatedRamp(
+    rampSEndZ,
+    elevZMax,
+    72 - ROAD_HALF_WIDTH,
+    '↑ DIGHA–AIIMS FLYOVER ENTRY',
+    'NON-STOP TO NH-31 EXPRESSWAY',
+    -1,
+  );
+
   // Portal bent columns strictly off ground road at x = -144 ± 8.6 (collided via SOLID_PROP_CIRCLES!)
   for (const bz of DIGHA_AIIMS_BENT_ZS) {
-    for (const side of [-1, 1]) {
+    for (const side of [-1, 1] as const) {
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, elevY, 10), viaductMat);
       col.position.set(elevX + side * 8.6, elevY * 0.5, bz);
       root.add(col);
@@ -2542,7 +2862,7 @@ export function buildWorldLandmarks(
     root.add(crossBeam);
 
     // Tall amber streetlights along elevated viaduct
-    for (const side of [-1, 1]) {
+    for (const side of [-1, 1] as const) {
       const lp = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.8, 6), steelMat);
       lp.position.set(elevX + side * (elevW * 0.5 - 0.22), elevY + 2.3, bz);
       const lb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.16, 0.26), lampGlowMat);
@@ -2551,55 +2871,19 @@ export function buildWorldLandmarks(
     }
   }
 
-  // Blue elevated highway sign gantry visible from Bailey Rd & Market Bazaar
+  // Mid-span blue elevated highway sign gantry visible from Bailey Rd & Market Bazaar
   const elevSignTex = makeBannerTexture('#0c4a6e', '#f8fafc', '#fde047', 'DIGHA–AIIMS ELEVATED RD', 'NON-STOP CORRIDOR · NH-922');
   const elevSign = new THREE.Mesh(
     new THREE.BoxGeometry(10.8, 1.85, 0.26),
     new THREE.MeshStandardMaterial({ map: elevSignTex, emissive: 0xffffff, emissiveMap: elevSignTex, emissiveIntensity: 0.25 }),
   );
   elevSign.position.set(elevX, elevY + 4.4, -24);
-  for (const side of [-1, 1]) {
+  for (const side of [-1, 1] as const) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 4.6, 8), steelMat);
     post.position.set(elevX + side * 5.2, elevY + 2.3, -24);
     root.add(post);
   }
   root.add(elevSign);
-
-  // Two cruising elevated AI vehicles moving cleanly along the sky viaduct deck
-  const buildMiniFlyoverCar = (bodyHex: number) => {
-    const cg = new THREE.Group();
-    const chassis = new THREE.Mesh(
-      new THREE.BoxGeometry(2.0, 0.72, 4.2),
-      new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.35, metalness: 0.6 }),
-    );
-    chassis.position.y = 0.58;
-    const cabin = new THREE.Mesh(
-      new THREE.BoxGeometry(1.7, 0.58, 2.2),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.75 }),
-    );
-    cabin.position.set(0, 1.12, -0.15);
-    const hlMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
-    const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    for (const sx of [-0.65, 0.65]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.12), hlMat);
-      hl.position.set(sx, 0.62, 2.1);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.12), tlMat);
-      tl.position.set(sx, 0.62, -2.1);
-      cg.add(hl, tl);
-    }
-    cg.add(chassis, cabin);
-    return cg;
-  };
-  const elevCar1 = buildMiniFlyoverCar(0xf59e0b);
-  const elevCar2 = buildMiniFlyoverCar(0xe2e8f0);
-  elevCar1.position.set(elevX + 2.8, elevY + 0.04, -60);
-  elevCar2.position.set(elevX - 2.8, elevY + 0.04, 20);
-  elevCar2.rotation.y = Math.PI;
-  root.add(elevCar1, elevCar2);
-  const elevatedTrafficCars: { mesh: THREE.Group; laneDir: 1 | -1; z: number; speed: number }[] = [
-    { mesh: elevCar1, laneDir: 1, z: -60, speed: 24 },
-    { mesh: elevCar2, laneDir: -1, z: 20, speed: 22 },
-  ];
 
   // Crisp Bailey Rd NH-922 & JP Ganga Path outer bypass highway signboards
   root.add(
@@ -2610,7 +2894,7 @@ export function buildWorldLandmarks(
     trainGroup: trainBuilt.group,
     trainHeadlight: trainBuilt.headlight,
     crossingGates,
-    aircraftRigs: [jet1, jet2],
+    aircraftRigs: [jet1, jet2, jet3],
     riverBoatGroups,
     radarDish,
     atcBeaconMat,
@@ -2620,6 +2904,5 @@ export function buildWorldLandmarks(
     fountainSpray,
     windsockCone,
     tunnelFanRotors,
-    elevatedTrafficCars,
   };
 }

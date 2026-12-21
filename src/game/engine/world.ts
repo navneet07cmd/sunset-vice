@@ -13,14 +13,19 @@ import {
   type ObstacleBoxCandidate,
 } from '../cityAiSystems';
 import {
+  AIRPORT_PARKING_BAYS,
   AIRPORT_RUNWAY_MAX_X,
   AIRPORT_RUNWAY_MIN_X,
   AIRPORT_RUNWAY_Z,
+  AIRPORT_TAXIWAY_Z,
   AIRPORT_TERMINAL_POS,
   CITY_BUILDINGS,
+  DIGHA_AIIMS_ELEVATED_HALF_W,
+  DIGHA_AIIMS_ELEVATED_X,
   DIGHA_AIIMS_ELEVATED_Z_MAX,
   DIGHA_AIIMS_ELEVATED_Z_MIN,
   EXPRESSWAY_Z,
+  getElevatedRoadY,
   INTERSECTIONS,
   JP_GANGA_ROAD_SPLINES,
   MARKET_CENTER,
@@ -299,9 +304,16 @@ export class SunsetViceWorld {
   private landmarks!: WorldLandmarkArtifacts;
   private trainState: TrainState = createTrainState(RAILWAY_Z, -165);
   private aircraftStates: AircraftState[] = [
-    createAircraftState('patna_jet_1', AIRPORT_RUNWAY_Z, 'taxi', 1.2),
-    createAircraftState('patna_jet_2', AIRPORT_RUNWAY_Z, 'cruise_orbit', 6.0),
+    createAircraftState('patna_jet_1', AIRPORT_RUNWAY_Z, 'parked_deboarding', 1.2, AIRPORT_PARKING_BAYS[0], AIRPORT_TAXIWAY_Z),
+    createAircraftState('patna_jet_2', AIRPORT_RUNWAY_Z, 'approach', 0.0, AIRPORT_PARKING_BAYS[1], AIRPORT_TAXIWAY_Z),
+    createAircraftState('patna_jet_3', AIRPORT_RUNWAY_Z, 'taxi', 1.5, AIRPORT_PARKING_BAYS[2], AIRPORT_TAXIWAY_Z),
   ];
+  private airportPassengers: {
+    bayIdx: number;
+    slotIdx: number;
+    rig: HumanoidRig;
+    walkPhase: number;
+  }[] = [];
   private riverBoats: RiverBoatState[] = createRiverBoats(OCEAN_START_Z, RIVER_END_Z);
   private worldAnimClock = 0;
   private solidHitMeshes: THREE.Object3D[] = [];
@@ -903,10 +915,12 @@ export class SunsetViceWorld {
     for (const p of this.pedestrians) this.scene.remove(p.rig.group);
     for (const cop of this.police) this.scene.remove(cop.rig.group);
     for (const me of this.missionEnemies) this.scene.remove(me.rig.group);
+    for (const ap of this.airportPassengers) this.scene.remove(ap.rig.group);
     this.vehicles = [];
     this.pedestrians = [];
     this.police = [];
     this.missionEnemies = [];
+    this.airportPassengers = [];
 
     // 1. Two Hero Parked Vehicles with Realistic Metallic Automotive Clearcoat Finishes
     this.spawnVehicle('sports', 0xc89b3c, -6.8, 29.4, -Math.PI / 2, false, false); // Metallic Gold Datsun 240K GT
@@ -942,6 +956,11 @@ export class SunsetViceWorld {
       [10, 0.65, 'muscle'],
       [11, 0.25, 'sports'],
       [11, 0.75, 'sedan'],
+      // Real full-detail vehicles cruising Digha–AIIMS Elevated Road (North/South ramps + viaduct)
+      [12, 0.08, 'sports'],
+      [12, 0.22, 'sedan'],
+      [13, 0.08, 'muscle'],
+      [13, 0.22, 'sports'],
     ];
 
     splineSeeds.forEach(([splineIdx, frac, variant], idx) => {
@@ -959,12 +978,52 @@ export class SunsetViceWorld {
       );
       v.splineIdx = splineIdx % JP_GANGA_ROAD_SPLINES.length;
       v.splineDistance = startDist;
-      v.cruiseSpeed = variant === 'sports' ? 12.2 : variant === 'muscle' ? 10.8 : 9.6;
+      if (v.splineIdx === 12 || v.splineIdx === 13) {
+        const ey = getElevatedRoadY(sample.x, sample.z);
+        if (ey !== null) {
+          v.rig.group.position.y = ey;
+        }
+      }
+      v.cruiseSpeed =
+        v.splineIdx === 12 || v.splineIdx === 13
+          ? 18.0
+          : variant === 'sports'
+            ? 12.2
+            : variant === 'muscle'
+              ? 10.8
+              : 9.6;
       v.currentSpeed = v.cruiseSpeed * 0.75;
       v.hasDriver = true;
       v.driverKind = 'civilian';
       v.driverPaletteIdx = idx % PED_PALETTES.length;
     });
+
+    // Spawn animated disembarking/boarding airport passengers with rolling luggage for active gates G1..G3
+    const paxBagColors = [0x0f172a, 0x1d4ed8, 0xb91c1c, 0x0f766e, 0x92400e, 0x475569];
+    const paxJackets = [0x0284c7, 0x1e293b, 0x7c3aed, 0xea580c, 0x059669, 0xdbeafe];
+    for (let bayIdx = 0; bayIdx < 3; bayIdx++) {
+      const bay = AIRPORT_PARKING_BAYS[bayIdx];
+      for (let slotIdx = 0; slotIdx < 6; slotIdx++) {
+        const pal = {
+          jacket: paxJackets[(bayIdx * 3 + slotIdx) % paxJackets.length],
+          pants: slotIdx % 2 === 0 ? 0x1e293b : 0x334155,
+          skin: slotIdx % 2 === 0 ? 0xdca785 : 0xc6865c,
+          hair: 0x111827,
+          accent: 0xfacc15,
+        };
+        const rig = createHumanoidRig('civilian', pal, this.textures.contactShadowMap, !this.isSoftwareGl);
+        const suitcase = new THREE.Mesh(
+          new THREE.BoxGeometry(0.28, 0.44, 0.2),
+          new THREE.MeshStandardMaterial({ color: paxBagColors[slotIdx % paxBagColors.length], roughness: 0.55 }),
+        );
+        suitcase.position.set(0.38, 0.24, 0.14);
+        rig.group.add(suitcase);
+        rig.group.position.set(bay.doorX, 0.22, bay.doorZ);
+        rig.group.visible = bayIdx === 0;
+        this.scene.add(rig.group);
+        this.airportPassengers.push({ bayIdx, slotIdx, rig, walkPhase: slotIdx * 1.1 });
+      }
+    }
 
     // 3. All 21 Unique Street Characters wandering sidewalks & JP Ganga Plaza
     // Explicitly place 4 signature characters near the starting plaza so the cast is immediately visible
@@ -1990,8 +2049,22 @@ export class SunsetViceWorld {
       this.particles.spawnBurst(this.playerX, this.playerY + 0.08, this.playerZ, 5, 0xdfd3c3, 2.2, 0.7, 0.28, 4);
     }
 
-    // Gravity & landing squash
-    const floorY = groundHeightAt(this.playerX, this.playerZ);
+    // Gravity & landing squash (with dual-level Digha-AIIMS elevated road / ramp support)
+    const elevHitY = getElevatedRoadY(this.playerX, this.playerZ);
+    if (elevHitY !== null && this.playerY >= 1.8 && Math.abs(elevHitY - this.playerY) <= 2.4) {
+      const innerHalf = DIGHA_AIIMS_ELEVATED_HALF_W - 0.65;
+      if (this.playerX < DIGHA_AIIMS_ELEVATED_X - innerHalf) this.playerX = DIGHA_AIIMS_ELEVATED_X - innerHalf;
+      if (this.playerX > DIGHA_AIIMS_ELEVATED_X + innerHalf) this.playerX = DIGHA_AIIMS_ELEVATED_X + innerHalf;
+    } else if (
+      elevHitY !== null &&
+      this.playerY < 1.0 &&
+      elevHitY > 0.85 &&
+      (this.playerZ < DIGHA_AIIMS_ELEVATED_Z_MIN || this.playerZ > DIGHA_AIIMS_ELEVATED_Z_MAX)
+    ) {
+      const sideSign = this.playerX >= DIGHA_AIIMS_ELEVATED_X ? 1 : -1;
+      this.playerX = DIGHA_AIIMS_ELEVATED_X + sideSign * (DIGHA_AIIMS_ELEVATED_HALF_W + 0.55);
+    }
+    const floorY = groundHeightAt(this.playerX, this.playerZ, this.playerY);
     if (!this.grounded || this.playerY > floorY + 0.01) {
       this.playerVy -= 22.5 * dt;
       this.playerY += this.playerVy * dt;
@@ -2142,7 +2215,7 @@ export class SunsetViceWorld {
       }
       const dist = 8.4;
       const height = 3.2;
-      const groundY = groundHeightAt(vb.x, vb.z);
+      const groundY = groundHeightAt(vb.x, vb.z, this.currentVehicle.rig.group.position.y);
       targetX = vb.x;
       targetY = groundY + 1.45;
       targetZ = vb.z;
@@ -2236,11 +2309,42 @@ export class SunsetViceWorld {
   }
 
   // ==================== MODULE 2: VEHICLE DRIVING & ENTER/EXIT ====================
+  private isSameElevation(yA: number, yB: number): boolean {
+    return Math.abs(yA - yB) <= 2.2;
+  }
+
+  private clampVehicleElevatedBounds(v: VehicleEntity): void {
+    const refCarY = v.rig.group.position.y;
+    const carElevY = getElevatedRoadY(v.body.x, v.body.z);
+    if (carElevY !== null && Math.abs(carElevY - refCarY) <= 1.8) {
+      const innerHalf = DIGHA_AIIMS_ELEVATED_HALF_W - 1.15;
+      const minX = DIGHA_AIIMS_ELEVATED_X - innerHalf;
+      const maxX = DIGHA_AIIMS_ELEVATED_X + innerHalf;
+      if (v.body.x < minX) {
+        v.body.x = minX;
+        v.body.vx = Math.max(0, v.body.vx);
+      } else if (v.body.x > maxX) {
+        v.body.x = maxX;
+        v.body.vx = Math.min(0, v.body.vx);
+      }
+    } else if (
+      carElevY !== null &&
+      refCarY < 1.0 &&
+      carElevY > 0.85 &&
+      (v.body.z < DIGHA_AIIMS_ELEVATED_Z_MIN || v.body.z > DIGHA_AIIMS_ELEVATED_Z_MAX)
+    ) {
+      const sideSign = v.body.x >= DIGHA_AIIMS_ELEVATED_X ? 1 : -1;
+      v.body.x = DIGHA_AIIMS_ELEVATED_X + sideSign * (DIGHA_AIIMS_ELEVATED_HALF_W + 1.15);
+      v.body.vx = 0;
+    }
+  }
+
   private findNearestEnterableVehicle(): VehicleEntity | null {
     let best: VehicleEntity | null = null;
     let bestDistSq = 4.9 * 4.9;
     for (const v of this.vehicles) {
       if (v.isPlayerOccupied) continue;
+      if (!this.isSameElevation(this.playerY, v.rig.group.position.y)) continue;
       const dx = v.body.x - this.playerX;
       const dz = v.body.z - this.playerZ;
       const dSq = dx * dx + dz * dz;
@@ -2260,7 +2364,7 @@ export class SunsetViceWorld {
       this.playerZ,
     );
     target.hasDriver = false;
-    const groundY = groundHeightAt(exitPos.x, exitPos.z);
+    const groundY = groundHeightAt(exitPos.x, exitPos.z, target.rig.group.position.y);
     const awayX = exitPos.x - target.body.x;
     const awayZ = exitPos.z - target.body.z;
     const exitYaw = Math.atan2(-awayX, -awayZ);
@@ -2437,7 +2541,7 @@ export class SunsetViceWorld {
       this.mobileInput.handbrakeHeld = false;
       this.playerX = exitPos.x;
       this.playerZ = exitPos.z;
-      this.playerY = groundHeightAt(this.playerX, this.playerZ);
+      this.playerY = groundHeightAt(this.playerX, this.playerZ, v.rig.group.position.y);
       this.playerVy = 0;
       this.playerYaw = v.body.yaw;
       this.playerRig.group.visible = true;
@@ -2470,10 +2574,14 @@ export class SunsetViceWorld {
     const res = stepVehiclePhysics(v.body, v.spec, { throttle, brakeReverse, steer, handbrake }, dt);
     v.braking = brakeReverse > 0 || handbrake;
 
+    // Keep vehicle inside elevated parapet walls when driving on viaduct/ramps, and outside solid ramp embankments when on ground
+    const refCarY = v.rig.group.position.y;
+    this.clampVehicleElevatedBounds(v);
+
     // Keep player logical coordinates synced with driver seat
     this.playerX = v.body.x;
     this.playerZ = v.body.z;
-    this.playerY = 0.7;
+    this.playerY = groundHeightAt(v.body.x, v.body.z, refCarY) + 0.7;
     this.playerYaw = v.body.yaw;
 
     if (res.collided && res.impactSpeed > 4.5) {
@@ -2489,9 +2597,10 @@ export class SunsetViceWorld {
       this.particles.spawnBurst(backX, 0.2, backZ, 2, 0xd8dce4, 1.5, 1.35, 0.55, -1.5, 1.8);
     }
 
-    // Impulse-based 2D Vehicle-to-Vehicle hull collisions
+    // Impulse-based 2D Vehicle-to-Vehicle hull collisions (elevation-aware so ground cars never hit elevated road cars)
     for (const other of this.vehicles) {
       if (other === v || other.pooledCulled) continue;
+      if (!this.isSameElevation(refCarY, other.rig.group.position.y)) continue;
       const pair = resolveVehiclePairCollision(v.body, v.spec, other.body, other.spec);
       if (!pair.collided) continue;
 
@@ -2504,7 +2613,7 @@ export class SunsetViceWorld {
         this.sound.playCollision(pair.impactSpeed);
         this.particles.spawnBurst(
           pair.contactX,
-          0.7,
+          refCarY + 0.7,
           pair.contactZ,
           9,
           0xffb703,
@@ -2525,6 +2634,7 @@ export class SunsetViceWorld {
       this.alertNearbyPedestrians(v.body.x, v.body.z, 12.5);
       for (const ped of this.pedestrians) {
         if (ped.health.isDead) continue;
+        if (!this.isSameElevation(refCarY, ped.rig.group.position.y)) continue;
         const dist = Math.hypot(ped.x - v.body.x, ped.z - v.body.z);
         if (dist < 2.25) {
           const ko = ped.health.takeDamage(999, v.body.vx * 0.5, v.body.vz * 0.5);
@@ -2535,17 +2645,18 @@ export class SunsetViceWorld {
             this.hitstopTimer = 0.04;
             this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.35);
             this.sound.playCollision(carSpeed);
-            this.particles.spawnBurst(ped.x, 1.0, ped.z, 12, 0xff595e, 5.5, 0.75, 0.4, 12);
+            this.particles.spawnBurst(ped.x, ped.rig.group.position.y + 1.0, ped.z, 12, 0xff595e, 5.5, 0.75, 0.4, 12);
             this.triggerCrime('reckless_hit');
           }
         }
       }
       for (const cop of this.police) {
         if (cop.health.isDead) continue;
+        if (!this.isSameElevation(refCarY, cop.rig.group.position.y)) continue;
         const dist = Math.hypot(cop.x - v.body.x, cop.z - v.body.z);
         if (dist < 2.25) {
           const ko = cop.health.takeDamage(95, v.body.vx * 0.5, v.body.vz * 0.5);
-          this.particles.spawnBurst(cop.x, 1.0, cop.z, 12, 0x3b82f6, 5.5, 0.75, 0.4, 12);
+          this.particles.spawnBurst(cop.x, cop.rig.group.position.y + 1.0, cop.z, 12, 0x3b82f6, 5.5, 0.75, 0.4, 12);
           if (ko.justDied) {
             cop.state = 'ragdoll';
             cop.hasAttackToken = false;
@@ -2560,6 +2671,7 @@ export class SunsetViceWorld {
       }
       for (const me of this.missionEnemies) {
         if (me.health.isDead) continue;
+        if (!this.isSameElevation(refCarY, me.rig.group.position.y)) continue;
         const dist = Math.hypot(me.x - v.body.x, me.z - v.body.z);
         if (dist < 2.35) {
           const ko = me.health.takeDamage(me.isBoss ? 85 : 120, v.body.vx * 0.5, v.body.vz * 0.5);
@@ -2582,9 +2694,10 @@ export class SunsetViceWorld {
     const fwdX = -Math.sin(v.body.yaw);
     const fwdZ = -Math.cos(v.body.yaw);
     const halfWB = 1.55;
-    const frontY = groundHeightAt(v.body.x + fwdX * halfWB, v.body.z + fwdZ * halfWB);
-    const rearY = groundHeightAt(v.body.x - fwdX * halfWB, v.body.z - fwdZ * halfWB);
-    const centerY = Math.max(groundHeightAt(v.body.x, v.body.z), (frontY + rearY) * 0.5);
+    const refY = v.rig.group.position.y;
+    const frontY = groundHeightAt(v.body.x + fwdX * halfWB, v.body.z + fwdZ * halfWB, refY);
+    const rearY = groundHeightAt(v.body.x - fwdX * halfWB, v.body.z - fwdZ * halfWB, refY);
+    const centerY = Math.max(groundHeightAt(v.body.x, v.body.z, refY), (frontY + rearY) * 0.5);
     const targetPitch = Math.atan2(frontY - rearY, halfWB * 2);
 
     v.rig.group.position.set(v.body.x, centerY, v.body.z);
@@ -3283,9 +3396,11 @@ export class SunsetViceWorld {
           });
         }
 
-        // Resolve police cruiser against other vehicles
+        // Resolve police cruiser against other vehicles (elevation-aware)
+        this.clampVehicleElevatedBounds(v);
         for (const other of this.vehicles) {
           if (other === v || other.isPlayerOccupied || other.pooledCulled) continue;
+          if (!this.isSameElevation(v.rig.group.position.y, other.rig.group.position.y)) continue;
           const pair = resolveVehiclePairCollision(v.body, v.spec, other.body, other.spec);
           if (pair.collided && other.isAiTraffic && pair.impactSpeed > 3.5) {
             other.knockbackTimer = Math.max(other.knockbackTimer, 1.4);
@@ -3310,6 +3425,7 @@ export class SunsetViceWorld {
       if (v.knockbackTimer > 0) {
         v.knockbackTimer = Math.max(0, v.knockbackTimer - dt);
         stepVehiclePhysics(v.body, v.spec, { throttle: 0, brakeReverse: 0.45, steer: 0, handbrake: false }, dt);
+        this.clampVehicleElevatedBounds(v);
         v.braking = true;
         this.syncVehicleMesh(v, dt);
         if (v.knockbackTimer <= 0) {
@@ -3358,28 +3474,41 @@ export class SunsetViceWorld {
         v.body.x = farSample.x;
         v.body.z = farSample.z;
         v.body.yaw = farSample.yaw;
+        if (v.splineIdx === 12 || v.splineIdx === 13) {
+          const ey = getElevatedRoadY(farSample.x, farSample.z);
+          v.rig.group.position.y = ey ?? groundHeightAt(farSample.x, farSample.z);
+        }
         continue;
       }
 
-      // 1. Red Traffic-Light Trigger Box Overlap Check (BP_TrafficLightTrigger)
+      // 1. Red Traffic-Light Trigger Box Overlap Check (skip when flying overhead on elevated road deck)
       const nsLight = getLightColorForAxis(this.trafficLights.phase, 'ns');
       const ewLight = getLightColorForAxis(this.trafficLights.phase, 'ew');
-      const inRedLight = isOverlappingRedLightTrigger(
-        v.body.x,
-        v.body.z,
-        curSample.dirX,
-        curSample.dirZ,
-        nsLight,
-        ewLight,
-        TRAFFIC_LIGHT_TRIGGER_BOXES,
-      );
+      const isElevatedCar = v.rig.group.position.y > 1.2;
+      const inRedLight =
+        !isElevatedCar &&
+        isOverlappingRedLightTrigger(
+          v.body.x,
+          v.body.z,
+          curSample.dirX,
+          curSample.dirZ,
+          nsLight,
+          ewLight,
+          TRAFFIC_LIGHT_TRIGGER_BOXES,
+        );
 
-      // 2. Forward Box Trace By Channel (600 UE units equivalent) against player & other traffic cars
-      const obstacles: ObstacleBoxCandidate[] = [
-        { x: this.playerX, z: this.playerZ, radius: this.playerMode === 'driving' ? 2.1 : 0.75 },
-      ];
+      // 2. Forward Box Trace By Channel (elevation-aware so overhead traffic never stops for ground cars)
+      const obstacles: ObstacleBoxCandidate[] = [];
+      if (this.isSameElevation(v.rig.group.position.y, this.playerY)) {
+        obstacles.push({
+          x: this.playerX,
+          z: this.playerZ,
+          radius: this.playerMode === 'driving' ? 2.1 : 0.75,
+        });
+      }
       for (const other of this.vehicles) {
         if (other === v || other.pooledCulled) continue;
+        if (!this.isSameElevation(v.rig.group.position.y, other.rig.group.position.y)) continue;
         obstacles.push({
           x: other.body.x,
           z: other.body.z,
@@ -4141,6 +4270,38 @@ export class SunsetViceWorld {
       }
     }
 
+    // Animate real disembarking & boarding passengers walking between plane airstairs and terminal doors
+    for (const ap of this.airportPassengers) {
+      const jet = this.aircraftStates[ap.bayIdx];
+      const bay = AIRPORT_PARKING_BAYS[ap.bayIdx];
+      if (!jet || !bay || jet.phase !== 'parked_deboarding') {
+        ap.rig.group.visible = false;
+        continue;
+      }
+      const prog = jet.deboardProgress;
+      const isDeboarding = prog <= 0.55;
+      const phaseNorm = isDeboarding ? prog / 0.55 : (prog - 0.55) / 0.45;
+      const staggerStart = ap.slotIdx * 0.11;
+      const slotSpan = 0.45;
+      const localT = (phaseNorm - staggerStart) / slotSpan;
+      if (localT < 0 || localT > 1) {
+        ap.rig.group.visible = false;
+        continue;
+      }
+      ap.rig.group.visible = true;
+      const t = isDeboarding ? localT : 1 - localT;
+      const sideOff = ((ap.slotIdx % 2) - 0.5) * 0.9;
+      const px = bay.doorX + (bay.terminalDoorX - bay.doorX) * t + sideOff;
+      const pz = bay.doorZ + (bay.terminalDoorZ - bay.doorZ) * t;
+      const moveDX = isDeboarding ? bay.terminalDoorX - bay.doorX : bay.doorX - bay.terminalDoorX;
+      const moveDZ = isDeboarding ? bay.terminalDoorZ - bay.doorZ : bay.doorZ - bay.terminalDoorZ;
+      const yaw = Math.atan2(-moveDX, -moveDZ);
+      ap.walkPhase += dt * 7.2;
+      ap.rig.group.position.set(px, 0.22, pz);
+      ap.rig.group.rotation.y = yaw;
+      updateHumanoidPose(ap.rig, dt, 1.85, ap.walkPhase, false, false, false, 0, 0, 0);
+    }
+
     stepRiverBoats(this.riverBoats, dt, this.worldAnimClock);
     if (this.landmarks?.riverBoatGroups) {
       for (let i = 0; i < this.riverBoats.length; i++) {
@@ -4187,14 +4348,6 @@ export class SunsetViceWorld {
       if (this.landmarks.tunnelFanRotors?.length) {
         for (let i = 0; i < this.landmarks.tunnelFanRotors.length; i++) {
           this.landmarks.tunnelFanRotors[i].rotation.x += dt * (4.8 + (i % 3) * 0.9);
-        }
-      }
-      if (this.landmarks.elevatedTrafficCars?.length) {
-        for (const ec of this.landmarks.elevatedTrafficCars) {
-          ec.z += ec.laneDir * ec.speed * dt;
-          if (ec.laneDir === 1 && ec.z > DIGHA_AIIMS_ELEVATED_Z_MAX - 4) ec.z = DIGHA_AIIMS_ELEVATED_Z_MIN + 4;
-          if (ec.laneDir === -1 && ec.z < DIGHA_AIIMS_ELEVATED_Z_MIN + 4) ec.z = DIGHA_AIIMS_ELEVATED_Z_MAX - 4;
-          ec.mesh.position.z = ec.z;
         }
       }
     }

@@ -2,13 +2,17 @@ import { useEffect, useRef } from 'react';
 import {
   AIRPORT_BOUNDARY_SEGMENTS,
   AIRPORT_GATE_RANGES,
+  AIRPORT_PARKING_BAYS,
   AIRPORT_RUNWAY_HALF_W,
   AIRPORT_RUNWAY_MAX_X,
   AIRPORT_RUNWAY_MIN_X,
   AIRPORT_RUNWAY_Z,
+  AIRPORT_TAXIWAY_Z,
   BRIDGE_HALF_WIDTH,
   BRIDGE_X_COORDS,
   CITY_BUILDINGS,
+  DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z,
+  DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z,
   DIGHA_AIIMS_ELEVATED_X,
   DIGHA_AIIMS_ELEVATED_Z_MAX,
   DIGHA_AIIMS_ELEVATED_Z_MIN,
@@ -147,13 +151,11 @@ export function Minimap({
       const botY = toMapY(72) + roadW / 2;
       ctx.fillRect(toMapX(bx) - roadW / 2, topY, roadW, botY - topY);
     }
-    // Gandhi Maidan (108, -102) & Jagdeo Path (-108, -102) Civic Roundabouts + feeder roads
+    // Gandhi Maidan (144, -72) & Jagdeo Path (-240, -72) Roundabouts centered on real 4-way intersections
     for (const center of [GANDHI_MAIDAN_POS, JAGDEO_PATH_POS]) {
       const rx = toMapX(center.x);
       const ry = toMapY(center.z);
       ctx.fillStyle = '#525264';
-      ctx.fillRect(rx - roadW * 0.45, toMapY(EXPRESSWAY_Z), roadW * 0.9, toMapY(-72) - toMapY(EXPRESSWAY_Z));
-      ctx.fillRect(toMapX(center.x - 36), ry - roadW * 0.45, 72 * scale, roadW * 0.9);
       ctx.beginPath();
       ctx.arc(rx, ry, ROUNDABOUT_OUTER_R * scale, 0, Math.PI * 2);
       ctx.fill();
@@ -161,13 +163,24 @@ export function Minimap({
       ctx.beginPath();
       ctx.arc(rx, ry, ROUNDABOUT_INNER_R * scale, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
       ctx.lineWidth = 0.9;
       ctx.stroke();
     }
-    // Digha-AIIMS Elevated Flyover highlight along x=-144
-    ctx.strokeStyle = 'rgba(45, 212, 191, 0.85)';
-    ctx.lineWidth = Math.max(1.8, 7 * scale);
+    // Digha-AIIMS Elevated Flyover highlight along x=-144 (full ramp-to-ramp span z=-122..+64)
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.9)';
+    ctx.lineWidth = Math.max(1.9, 7 * scale);
+    ctx.beginPath();
+    ctx.moveTo(toMapX(DIGHA_AIIMS_ELEVATED_X), toMapY(DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z));
+    ctx.lineTo(toMapX(DIGHA_AIIMS_ELEVATED_X), toMapY(DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z));
+    ctx.stroke();
+    // Subtle ramp endpoint ticks connecting into NH-31 (-122) & JP Ganga Path (+64)
+    ctx.fillStyle = '#5eead4';
+    ctx.fillRect(toMapX(DIGHA_AIIMS_ELEVATED_X) - 2.6, toMapY(DIGHA_AIIMS_ELEVATED_RAMP_N_START_Z) - 1, 5.2, 2);
+    ctx.fillRect(toMapX(DIGHA_AIIMS_ELEVATED_X) - 2.6, toMapY(DIGHA_AIIMS_ELEVATED_RAMP_S_END_Z) - 1, 5.2, 2);
+    // Brighter flat viaduct deck core (-90..+32)
+    ctx.strokeStyle = '#99f6e4';
+    ctx.lineWidth = Math.max(1.1, 3.2 * scale);
     ctx.beginPath();
     ctx.moveTo(toMapX(DIGHA_AIIMS_ELEVATED_X), toMapY(DIGHA_AIIMS_ELEVATED_Z_MIN));
     ctx.lineTo(toMapX(DIGHA_AIIMS_ELEVATED_X), toMapY(DIGHA_AIIMS_ELEVATED_Z_MAX));
@@ -258,9 +271,27 @@ export function Minimap({
     ctx.fillStyle = '#2d313c';
     ctx.fillRect(toMapX(AIRPORT_RUNWAY_MIN_X), toMapY(AIRPORT_RUNWAY_Z - AIRPORT_RUNWAY_HALF_W), (AIRPORT_RUNWAY_MAX_X - AIRPORT_RUNWAY_MIN_X) * scale, AIRPORT_RUNWAY_HALF_W * 2 * scale);
     ctx.fillStyle = '#3b404c';
-    // Flush Apron (z=223..252) + East Cargo Gate Service Road (x=25..179, z=234..246)
-    ctx.fillRect(toMapX(-225), toMapY(223), 250 * scale, 29 * scale);
-    ctx.fillRect(toMapX(24), toMapY(234), 155 * scale, 12 * scale);
+    // Expanded Main Apron (x=-260..260, z=245..334)
+    ctx.fillRect(toMapX(-260), toMapY(245), 520 * scale, 89 * scale);
+    // 3 Connector Taxiways linking parallel taxiway (z=322) to Runway 07/25 (z=368)
+    for (const cx of [-214, 20, 214]) {
+      ctx.fillRect(toMapX(cx - 12), toMapY(334), 24 * scale, Math.max(2, (AIRPORT_RUNWAY_Z - AIRPORT_RUNWAY_HALF_W - 334) * scale));
+    }
+    // Parallel Taxiway yellow line
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(toMapX(-214), toMapY(AIRPORT_TAXIWAY_Z));
+    ctx.lineTo(toMapX(214), toMapY(AIRPORT_TAXIWAY_Z));
+    ctx.stroke();
+    // 4 Aircraft Parking Bays (G1..G4)
+    for (const bay of AIRPORT_PARKING_BAYS) {
+      ctx.fillStyle = '#262c36';
+      ctx.fillRect(toMapX(bay.x - 15), toMapY(bay.z - 18), 30 * scale, 36 * scale);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(toMapX(bay.x - 15), toMapY(bay.z - 18), 30 * scale, 36 * scale);
+    }
     ctx.save();
     ctx.strokeStyle = 'rgba(248, 250, 252, 0.6)';
     ctx.lineWidth = 1;
