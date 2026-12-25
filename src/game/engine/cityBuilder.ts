@@ -41,6 +41,7 @@ import {
   createTrafficLightGantry,
   type TrafficLightRig,
 } from './models';
+import { batchStaticCityMeshes } from './staticBatcher';
 import type { ProceduralTexturePack } from './textures';
 import { buildWorldLandmarks, type WorldLandmarkArtifacts } from './worldAssets';
 
@@ -974,6 +975,8 @@ export function buildCityEnvironment(
   const cornerPillarGeo = new THREE.BoxGeometry(1.05, 2.75, 1.05);
   const railCapMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55, metalness: 0.25 });
 
+  const hazardWallMatCache = new Map<number, THREE.MeshStandardMaterial>();
+
   const addBoundarySegment = (
     x1: number,
     z1: number,
@@ -987,17 +990,21 @@ export function buildCityEnvironment(
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
     const isEW = Math.abs(dx) >= Math.abs(dz);
-    const tex = new THREE.CanvasTexture(hazardBaseTex.image as HTMLCanvasElement);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.repeat.set(Math.max(1, len / 6.5), 1);
-
-    const wallMat = new THREE.MeshStandardMaterial({
-      map: tex,
-      roughness: 0.72,
-      metalness: 0.12,
-    });
+    const reps = Math.max(1, Math.round(len / 6.5));
+    let wallMat = hazardWallMatCache.get(reps);
+    if (!wallMat) {
+      const tex = new THREE.CanvasTexture(hazardBaseTex.image as HTMLCanvasElement);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.repeat.set(reps, 1);
+      wallMat = new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.72,
+        metalness: 0.12,
+      });
+      hazardWallMatCache.set(reps, wallMat);
+    }
     const wall = new THREE.Mesh(
       isEW ? new THREE.BoxGeometry(len, 1.45, 0.65) : new THREE.BoxGeometry(0.65, 1.45, len),
       wallMat,
@@ -1072,8 +1079,39 @@ export function buildCityEnvironment(
     root.add(cap);
   }
 
-  const landmarks = buildWorldLandmarks(root, textures, solidHitMeshes);
+  const landmarks = buildWorldLandmarks(root, textures, solidHitMeshes, castShadows);
   void roadSpan;
 
-  return { root, trafficLightRigs, oceanMesh, solidHitMeshes, landmarks };
+  const skipObjects: THREE.Object3D[] = [
+    oceanMesh,
+    landmarks.trainGroup,
+    landmarks.radarDish,
+    landmarks.fountainSpray,
+    ...trafficLightRigs.map((t) => t.group),
+    ...landmarks.crossingGates.flatMap((g) => [g.armLeft, g.armRight]),
+    ...landmarks.aircraftRigs.map((a) => a.group),
+    ...landmarks.riverBoatGroups,
+    ...landmarks.riverBoatRigs.map((r) => r.group),
+    ...landmarks.marketVendors,
+    ...landmarks.marketVendorRigs.map((r) => r.group),
+    ...landmarks.tunnelFanRotors,
+  ];
+  if (landmarks.windsockCone) {
+    skipObjects.push(landmarks.windsockCone);
+  }
+  const skipMaterials: THREE.Material[] = [
+    landmarks.trainHeadlight,
+    landmarks.atcBeaconMat,
+    ...landmarks.runwayEdgeMats,
+    ...landmarks.crossingGates.map((g) => g.bulbMat),
+  ];
+
+  const batchedSolidHitMeshes = batchStaticCityMeshes(
+    root,
+    skipObjects,
+    skipMaterials,
+    solidHitMeshes,
+  );
+
+  return { root, trafficLightRigs, oceanMesh, solidHitMeshes: batchedSolidHitMeshes, landmarks };
 }

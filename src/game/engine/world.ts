@@ -56,6 +56,8 @@ import {
   createRiverBoats,
   createTrainState,
   findNearestInteractiveMarketStall,
+  resolveCircleAircraftCollision,
+  resolveCircleShipCollision,
   stepAircraftState,
   stepRiverBoats,
   stepTrainState,
@@ -317,6 +319,11 @@ export class SunsetViceWorld {
   private riverBoats: RiverBoatState[] = createRiverBoats(OCEAN_START_Z, RIVER_END_Z);
   private worldAnimClock = 0;
   private solidHitMeshes: THREE.Object3D[] = [];
+  private hitTargetScratch: THREE.Object3D[] = [];
+  private hitProxyMapScratch = new Map<
+    THREE.Object3D,
+    { kind: 'ped' | 'police' | 'mission_enemy' | 'vehicle'; ref: unknown }
+  >();
   private raycaster = new THREE.Raycaster();
   private muzzlePointLight: THREE.PointLight;
   private sunLight: THREE.DirectionalLight;
@@ -445,9 +452,9 @@ export class SunsetViceWorld {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.96;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
@@ -484,7 +491,7 @@ export class SunsetViceWorld {
       this.sunLight.shadow.mapSize.set(1024, 1024);
       this.sunLight.shadow.camera.near = 10;
       this.sunLight.shadow.camera.far = 210;
-      const d = 62;
+      const d = 52;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
@@ -1717,6 +1724,7 @@ export class SunsetViceWorld {
     if (w <= 0 || h <= 0) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(w, h);
   };
 
@@ -1955,9 +1963,9 @@ export class SunsetViceWorld {
       inTunnelForAudio ? 0 : this.currentWeather.rainIntensity,
     );
 
-    // Throttle React HUD updates to ~12 Hz (never 60 Hz!)
+    // Throttle React HUD updates to ~9 Hz (never 60 Hz!)
     this.hudEmitTimer += dt;
-    if (this.hudEmitTimer >= 0.085) {
+    if (this.hudEmitTimer >= 0.11) {
       this.hudEmitTimer = 0;
       this.emitHudSnapshot();
     }
@@ -2089,6 +2097,24 @@ export class SunsetViceWorld {
     const bCol = resolveCircleBuildings(this.playerX, this.playerZ, 0.52);
     this.playerX = bCol.x;
     this.playerZ = bCol.z;
+
+    const jetCol = resolveCircleAircraftCollision(
+      this.playerX,
+      this.playerZ,
+      this.playerY,
+      0.52,
+      this.getCollidableAircraftList(),
+    );
+    if (jetCol.hit) {
+      this.playerX = jetCol.x;
+      this.playerZ = jetCol.z;
+    }
+
+    const shipCol = resolveCircleShipCollision(this.playerX, this.playerZ, this.playerY, 0.52, this.riverBoats, true);
+    if (shipCol.hit) {
+      this.playerX = shipCol.x;
+      this.playerZ = shipCol.z;
+    }
 
     for (const v of this.vehicles) {
       const fwdX = -Math.sin(v.body.yaw);
@@ -2578,6 +2604,59 @@ export class SunsetViceWorld {
     const refCarY = v.rig.group.position.y;
     this.clampVehicleElevatedBounds(v);
 
+    // Solid OBB collisions against aircraft (fuselage + swept wings + Gate 4 parked jet)
+    const carJetCol = resolveCircleAircraftCollision(
+      v.body.x,
+      v.body.z,
+      refCarY,
+      v.spec.collisionRadius,
+      this.getCollidableAircraftList(),
+    );
+    if (carJetCol.hit) {
+      v.body.x = carJetCol.x;
+      v.body.z = carJetCol.z;
+      const vn = v.body.vx * carJetCol.nx + v.body.vz * carJetCol.nz;
+      if (vn < 0) {
+        v.body.vx = (v.body.vx - 1.35 * vn * carJetCol.nx) * 0.72;
+        v.body.vz = (v.body.vz - 1.35 * vn * carJetCol.nz) * 0.72;
+        v.body.forwardSpeed *= 0.52;
+        const hitSpd = Math.abs(vn);
+        if (hitSpd > 2.8) {
+          this.cameraTrauma = Math.min(1, this.cameraTrauma + Math.min(0.45, hitSpd * 0.035));
+          this.sound.playCollision(hitSpd);
+          this.particles.spawnBurst(v.body.x, refCarY + 1.1, v.body.z, 10, 0xffd166, 5.5, 0.75, 0.36, 11);
+        }
+      }
+    }
+
+    // Solid hull collisions against cruising river ships near water level
+    if (refCarY <= 3.8) {
+      const carShipCol = resolveCircleShipCollision(
+        v.body.x,
+        v.body.z,
+        refCarY,
+        v.spec.collisionRadius,
+        this.riverBoats,
+        true,
+      );
+      if (carShipCol.hit) {
+        v.body.x = carShipCol.x;
+        v.body.z = carShipCol.z;
+        const vn = v.body.vx * carShipCol.nx + v.body.vz * carShipCol.nz;
+        if (vn < 0) {
+          v.body.vx = (v.body.vx - 1.35 * vn * carShipCol.nx) * 0.7;
+          v.body.vz = (v.body.vz - 1.35 * vn * carShipCol.nz) * 0.7;
+          v.body.forwardSpeed *= 0.5;
+          const hitSpd = Math.abs(vn);
+          if (hitSpd > 2.4) {
+            this.cameraTrauma = Math.min(1, this.cameraTrauma + Math.min(0.4, hitSpd * 0.03));
+            this.sound.playCollision(hitSpd);
+            this.particles.spawnBurst(v.body.x, refCarY + 0.8, v.body.z, 9, 0xbae6fd, 4.8, 0.8, 0.38, 10);
+          }
+        }
+      }
+    }
+
     // Keep player logical coordinates synced with driver seat
     this.playerX = v.body.x;
     this.playerZ = v.body.z;
@@ -2791,11 +2870,13 @@ export class SunsetViceWorld {
     this.raycaster.far = spec.range;
 
     // Collect live hit proxies (Pedestrians, Police, Mission Syndicate Enemies, Vehicles, Buildings)
-    const targetMeshes: THREE.Object3D[] = [...this.solidHitMeshes];
-    const proxyMap = new Map<
-      THREE.Object3D,
-      { kind: 'ped' | 'police' | 'mission_enemy' | 'vehicle'; ref: unknown }
-    >();
+    const targetMeshes = this.hitTargetScratch;
+    targetMeshes.length = 0;
+    for (let i = 0; i < this.solidHitMeshes.length; i++) {
+      targetMeshes.push(this.solidHitMeshes[i]);
+    }
+    const proxyMap = this.hitProxyMapScratch;
+    proxyMap.clear();
 
     for (const ped of this.pedestrians) {
       if (ped.health.isDead) continue;
@@ -4215,6 +4296,30 @@ export class SunsetViceWorld {
     });
   }
 
+  private getCollidableAircraftList(): Array<{
+    id: string;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    stateRef?: AircraftState;
+  }> {
+    const g4Bay = AIRPORT_PARKING_BAYS[3];
+    return [
+      ...this.aircraftStates.map((jet) => ({
+        id: jet.id,
+        x: jet.x,
+        y: jet.y,
+        z: jet.z,
+        yaw: jet.yaw,
+        stateRef: jet,
+      })),
+      ...(g4Bay
+        ? [{ id: 'patna_jet_g4', x: g4Bay.x, y: 0.42, z: g4Bay.z, yaw: -Math.PI / 2 }]
+        : []),
+    ];
+  }
+
   private updateDynamicWorldSystems(dt: number): void {
     stepTrainState(this.trainState, dt, STATION_X, RAIL_CROSSING_XS);
     if (this.landmarks?.trainGroup) {
@@ -4262,8 +4367,16 @@ export class SunsetViceWorld {
       if (rig) {
         rig.group.position.set(jet.x, jet.y, jet.z);
         rig.group.rotation.set(jet.roll, -jet.yaw, jet.pitch, 'YXZ');
+        rig.bodyPivot.position.y = jet.suspensionY + Math.sin(this.worldAnimClock * 38 + i) * jet.impactShake * 0.09;
         rig.gearGroup.visible = jet.gearDown;
         rig.strobeMat.color.setHex(jet.strobeOn ? 0xff2d55 : 0x550000);
+        for (const rotor of rig.turbineRotors) {
+          rotor.rotation.x = jet.turbineSpin;
+        }
+        rig.wingGroupL.rotation.x = 0.055 + jet.wingFlex;
+        rig.wingGroupR.rotation.x = -0.055 - jet.wingFlex;
+        rig.doorMesh.position.set(5.5 + jet.doorAnim * 0.92, 2.46, -1.62 - jet.doorAnim * 0.12);
+        rig.landingLightMat.color.setHex(jet.gearDown ? 0xfef9c3 : 0x334155);
       }
       if (jet.touchdownJustHappened) {
         this.particles.spawnBurst(jet.x, 0.9, jet.z, 16, 0xe5e7eb, 6.2, 1.1, 0.85, 0.5);
@@ -4271,6 +4384,7 @@ export class SunsetViceWorld {
     }
 
     // Animate real disembarking & boarding passengers walking between plane airstairs and terminal doors
+    const cullDistSq = ACTOR_POOL_CULL_DISTANCE_M * ACTOR_POOL_CULL_DISTANCE_M;
     for (const ap of this.airportPassengers) {
       const jet = this.aircraftStates[ap.bayIdx];
       const bay = AIRPORT_PARKING_BAYS[ap.bayIdx];
@@ -4288,11 +4402,17 @@ export class SunsetViceWorld {
         ap.rig.group.visible = false;
         continue;
       }
-      ap.rig.group.visible = true;
       const t = isDeboarding ? localT : 1 - localT;
       const sideOff = ((ap.slotIdx % 2) - 0.5) * 0.9;
       const px = bay.doorX + (bay.terminalDoorX - bay.doorX) * t + sideOff;
       const pz = bay.doorZ + (bay.terminalDoorZ - bay.doorZ) * t;
+      const dxp = px - this.playerX;
+      const dzp = pz - this.playerZ;
+      if (dxp * dxp + dzp * dzp > cullDistSq) {
+        ap.rig.group.visible = false;
+        continue;
+      }
+      ap.rig.group.visible = true;
       const moveDX = isDeboarding ? bay.terminalDoorX - bay.doorX : bay.doorX - bay.terminalDoorX;
       const moveDZ = isDeboarding ? bay.terminalDoorZ - bay.doorZ : bay.doorZ - bay.terminalDoorZ;
       const yaw = Math.atan2(-moveDX, -moveDZ);
@@ -4303,7 +4423,23 @@ export class SunsetViceWorld {
     }
 
     stepRiverBoats(this.riverBoats, dt, this.worldAnimClock);
-    if (this.landmarks?.riverBoatGroups) {
+    if (this.landmarks?.riverBoatRigs?.length) {
+      for (let i = 0; i < this.riverBoats.length; i++) {
+        const b = this.riverBoats[i];
+        const rig = this.landmarks.riverBoatRigs[i];
+        if (!rig) continue;
+        rig.group.position.set(b.x, -0.55 + b.bobY, b.z);
+        rig.group.rotation.set(b.roll, b.dir === 1 ? 0 : Math.PI, b.pitch);
+        rig.radar.rotation.y = b.radarAngle;
+        rig.propeller.rotation.x = b.propSpin;
+        const speedRatio = b.speed / Math.max(0.1, b.baseSpeed);
+        rig.wake.scale.set(
+          0.85 + speedRatio * 0.3 + Math.sin(this.worldAnimClock * 3.5 + i) * 0.05,
+          1,
+          0.92 + Math.cos(this.worldAnimClock * 2.8 + i) * 0.06,
+        );
+      }
+    } else if (this.landmarks?.riverBoatGroups) {
       for (let i = 0; i < this.riverBoats.length; i++) {
         const b = this.riverBoats[i];
         const bg = this.landmarks.riverBoatGroups[i];
@@ -4326,6 +4462,14 @@ export class SunsetViceWorld {
       if (this.landmarks.marketVendorRigs?.length) {
         for (let i = 0; i < this.landmarks.marketVendorRigs.length; i++) {
           const rig = this.landmarks.marketVendorRigs[i];
+          rig.group.getWorldPosition(_v3a);
+          const dxv = _v3a.x - this.playerX;
+          const dzv = _v3a.z - this.playerZ;
+          if (dxv * dxv + dzv * dzv > cullDistSq) {
+            rig.group.visible = false;
+            continue;
+          }
+          rig.group.visible = true;
           const phase = this.worldAnimClock * 2.1 + i * 1.15;
           rig.bodyPivot.position.y = 0.92 + Math.sin(phase * 1.3) * 0.018;
           rig.bodyPivot.rotation.y = Math.sin(phase * 0.65) * 0.14;

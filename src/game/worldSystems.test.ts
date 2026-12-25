@@ -344,7 +344,12 @@ import {
   OUTER_BYPASS_XS,
 } from './cityLayout';
 import { MARKET_CHARACTERS } from './characters';
-import { findNearestInteractiveMarketStall, MARKET_ITEM_EFFECTS } from './worldSystems';
+import {
+  findNearestInteractiveMarketStall,
+  MARKET_ITEM_EFFECTS,
+  resolveCircleAircraftCollision,
+  resolveCircleShipCollision,
+} from './worldSystems';
 
 test('Bridge piers/pylons, connected underground tunnels, ship clearance, bridge roads, and market vendors/rush', () => {
   // 1. Bridge deck height matches groundHeightAt continuously & pylon towers sit outside road lanes with solid collision
@@ -532,5 +537,86 @@ test('Bridge piers/pylons, connected underground tunnels, ship clearance, bridge
     assert.equal(resolveCircleBuildings(DIGHA_AIIMS_ELEVATED_X, bz, 1.5).hit, false, 'ground road under viaduct stays open');
   }
 });
+
+test('Airplane 2-box OBB collisions, touchdown oleo suspension, turbine spin, and river ship physics/collisions', () => {
+  const jet = createAircraftState('test_jet_0', 368, 'parked_deboarding', 0);
+  jet.x = 0;
+  jet.y = 0.42;
+  jet.z = 282;
+  jet.yaw = -Math.PI / 2; // nose faces north (-Z), wings along X axis
+
+  // Narrow fuselage hit + impact shake trigger
+  const fuseHit = resolveCircleAircraftCollision(0.5, 274, 0.5, 1.0, [
+    { id: jet.id, x: jet.x, y: jet.y, z: jet.z, yaw: jet.yaw, stateRef: jet },
+  ]);
+  assert.equal(fuseHit.hit, true);
+  assert.equal(fuseHit.part, 'fuselage');
+  assert.ok(jet.impactShake > 0);
+
+  // Swept wingtip hit at x=+9m
+  const wingHit = resolveCircleAircraftCollision(9.2, 282, 0.5, 1.0, [
+    { id: jet.id, x: jet.x, y: jet.y, z: jet.z, yaw: jet.yaw, stateRef: jet },
+  ]);
+  assert.equal(wingHit.hit, true);
+  assert.equal(wingHit.part, 'wing');
+
+  // Empty corner beside nose/wing clears cleanly (proving tight 2-box OBB, not bloated circle)
+  const cornerClear = resolveCircleAircraftCollision(9.0, 271, 0.5, 1.0, [
+    { id: jet.id, x: jet.x, y: jet.y, z: jet.z, yaw: jet.yaw, stateRef: jet },
+  ]);
+  assert.equal(cornerClear.hit, false);
+
+  // Airborne jet ignores ground-level collisions
+  const airClear = resolveCircleAircraftCollision(0, 282, 0.5, 1.0, [
+    { id: jet.id, x: 0, y: 40, z: 282, yaw: 0 },
+  ]);
+  assert.equal(airClear.hit, false);
+
+  // Touchdown triggers oleo strut downward velocity impulse and advances turbine spin
+  const lander = createAircraftState('test_jet_1', 368, 'approach', 6.98);
+  lander.y = 1.2;
+  const spinBefore = lander.turbineSpin;
+  stepAircraftState(lander, 0.04, 368, -220, 220, 10.0);
+  assert.equal(lander.phase, 'touchdown_rollout');
+  assert.equal(lander.touchdownJustHappened, true);
+  assert.ok(lander.suspensionVel < -1.0 && lander.suspensionY < 0, 'touchdown should compress landing gear oleo strut');
+  assert.ok(lander.turbineSpin > spinBefore, 'turbines should keep spinning');
+
+  // River ships: 2 passenger ferries + 1 cargo container ship
+  const boats = createRiverBoats(OCEAN_START_Z, RIVER_END_Z);
+  assert.equal(boats.filter((b) => b.kind === 'ferry').length, 2);
+  assert.equal(boats.filter((b) => b.kind === 'cargo').length, 1);
+
+  const propBefore = boats[0].propSpin;
+  const radarBefore = boats[0].radarAngle;
+  stepRiverBoats(boats, 0.25, 3.0);
+  assert.ok(boats[0].propSpin > propBefore, 'propeller spins');
+  assert.ok(boats[0].radarAngle > radarBefore, 'radar scanner spins');
+
+  // Ship-to-ship separation pushes overlapping vessels apart & imparts roll impulse
+  boats[0].x = 50;
+  boats[1].x = 50;
+  boats[0].z = 120;
+  boats[1].z = 123;
+  const z0Before = boats[0].z;
+  const z1Before = boats[1].z;
+  stepRiverBoats(boats, 0.1, 4.0);
+  assert.ok(boats[0].z < z0Before && boats[1].z > z1Before, 'overlapping ships separate along Z');
+  assert.ok(Math.abs(boats[0].rollImpulse) > 0 && Math.abs(boats[1].rollImpulse) > 0, 'separation imparts roll impulse');
+
+  // Solid ship hull collision pushes actor out, rocks boat, and damps speed slightly
+  const ship = boats[2];
+  ship.speed = ship.baseSpeed;
+  const rollImpBefore = ship.rollImpulse;
+  const hullHit = resolveCircleShipCollision(ship.x, ship.z + ship.halfWidth - 0.2, 0.2, 1.5, boats, true);
+  assert.equal(hullHit.hit, true);
+  assert.equal(hullHit.boat?.id, ship.id);
+  assert.ok(hullHit.z >= ship.z + ship.halfWidth + 1.49);
+  assert.ok(ship.rollImpulse !== rollImpBefore, 'impact rocks ship');
+  assert.ok(ship.speed < ship.baseSpeed, 'impact slows ship briefly');
+  // Elevated bridge actors ignore ship hulls below
+  assert.equal(resolveCircleShipCollision(ship.x, ship.z, 6.5, 1.5, boats, false).hit, false);
+});
+
 
 

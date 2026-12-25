@@ -1701,7 +1701,7 @@ export function createHumanoidRig(
       topDoubleMat,
     );
     coatTail.position.set(0, -0.19, 0);
-    coatTail.castShadow = castShadows;
+    coatTail.castShadow = false;
     clothPivot.add(coatTail);
     bodyPivot.add(clothPivot);
   } else if (topStyle === 'suit_tie') {
@@ -1953,13 +1953,13 @@ export function createHumanoidRig(
     const armPivot = new THREE.Group();
     armPivot.position.set(side * (0.208 * widthScale), 0.48, 0);
     const upper = new THREE.Mesh(upperArmGeo, armBaseMat);
-    upper.castShadow = castShadows;
+    upper.castShadow = false;
 
     const elbowPivot = new THREE.Group();
     elbowPivot.position.set(0, -0.255, 0);
     const elbowJoint = new THREE.Mesh(elbowCapGeo, foreArmBaseMat);
     const lower = new THREE.Mesh(foreArmGeo, foreArmBaseMat);
-    lower.castShadow = castShadows;
+    lower.castShadow = false;
 
     // Sculpted palm + thumb silhouette
     const handGroup = new THREE.Group();
@@ -2033,13 +2033,13 @@ export function createHumanoidRig(
     const legPivot = new THREE.Group();
     legPivot.position.set(side * (0.1 * widthScale), -0.02, 0);
     const thigh = new THREE.Mesh(thighGeo, pantsMat);
-    thigh.castShadow = castShadows;
+    thigh.castShadow = false;
 
     const kneePivot = new THREE.Group();
     kneePivot.position.set(0, -0.39, 0);
     const kneeJoint = new THREE.Mesh(kneeCapGeo, shinMat);
     const shin = new THREE.Mesh(shinGeo, shinMat);
-    shin.castShadow = castShadows;
+    shin.castShadow = false;
 
     if (shoeStyle === 'boots') {
       const boot = new THREE.Mesh(bootUpperGeo, shoeMat);
@@ -2533,6 +2533,43 @@ function createCurvedPalmFrondGeometry(): THREE.BufferGeometry {
 
 const curvedFrondGeo = createCurvedPalmFrondGeometry();
 
+const palmBarkMatCache = new Map<string, THREE.MeshStandardMaterial>();
+const palmFrondMatCache = new Map<string, THREE.MeshStandardMaterial>();
+const palmHeartGeo = new THREE.SphereGeometry(0.24, 8, 6);
+const palmNutGeo = new THREE.SphereGeometry(0.14, 6, 6);
+
+function getPalmBarkMat(barkMap?: THREE.Texture): THREE.MeshStandardMaterial {
+  const key = barkMap ? barkMap.uuid : 'none';
+  let mat = palmBarkMatCache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color: barkMap ? 0xffffff : 0x6f5c4a,
+      map: barkMap || null,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+    palmBarkMatCache.set(key, mat);
+  }
+  return mat;
+}
+
+function getPalmFrondMat(frondMap?: THREE.Texture): THREE.MeshStandardMaterial {
+  const key = frondMap ? frondMap.uuid : 'none';
+  let mat = palmFrondMatCache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: frondMap || null,
+      alphaTest: 0.36,
+      side: THREE.DoubleSide,
+      roughness: 0.72,
+      metalness: 0.02,
+    });
+    palmFrondMatCache.set(key, mat);
+  }
+  return mat;
+}
+
 /**
  * Realistic curved coastal palm tree with ringed bark trunk, arched feathered alpha-cutout fronds, and crown coconuts.
  */
@@ -2542,12 +2579,7 @@ export function createPalmTreeGroup(
   frondMap?: THREE.Texture,
 ): THREE.Group {
   const g = new THREE.Group();
-  const barkMat = new THREE.MeshStandardMaterial({
-    color: barkMap ? 0xffffff : 0x6f5c4a,
-    map: barkMap || null,
-    roughness: 0.92,
-    metalness: 0.02,
-  });
+  const barkMat = getPalmBarkMat(barkMap);
 
   // Seamless continuous tapered curved trunk (CatmullRomCurve3 TubeGeometry with subtle natural ring taper!)
   const trunkCurve = new THREE.CatmullRomCurve3([
@@ -2556,8 +2588,8 @@ export function createPalmTreeGroup(
     new THREE.Vector3(-0.28 * heightScale, 4.6 * heightScale, 0.04),
     new THREE.Vector3(-0.56 * heightScale, 6.95 * heightScale, 0.02),
   ]);
-  const tubSegs = 20;
-  const radSegs = 10;
+  const tubSegs = 14;
+  const radSegs = 8;
   const trunkGeo = new THREE.TubeGeometry(trunkCurve, tubSegs, 1, radSegs, false);
   const posAttr = trunkGeo.attributes.position;
   const frames = trunkCurve.computeFrenetFrames(tubSegs, false);
@@ -2591,24 +2623,16 @@ export function createPalmTreeGroup(
   crown.position.set(-0.56 * heightScale, 6.92 * heightScale, 0.02);
 
   // Palm heart collar + coconut cluster
-  const heart = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), coconutMat);
+  const heart = new THREE.Mesh(palmHeartGeo, coconutMat);
   crown.add(heart);
-  const nutGeo = new THREE.SphereGeometry(0.14, 7, 7);
   for (let c = 0; c < 4; c++) {
-    const nut = new THREE.Mesh(nutGeo, coconutMat);
+    const nut = new THREE.Mesh(palmNutGeo, coconutMat);
     const a = (c / 4) * Math.PI * 2;
     nut.position.set(Math.cos(a) * 0.2, -0.22, Math.sin(a) * 0.2);
     crown.add(nut);
   }
 
-  const frondMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: frondMap || null,
-    alphaTest: 0.36,
-    side: THREE.DoubleSide,
-    roughness: 0.72,
-    metalness: 0.02,
-  });
+  const frondMat = getPalmFrondMat(frondMap);
 
   // 8 outer sweeping fronds + 5 upper sunlit crown fronds
   for (let i = 0; i < 8; i++) {
@@ -2638,18 +2662,23 @@ const lampBulbMat = new THREE.MeshStandardMaterial({
   emissiveIntensity: 1.5,
   roughness: 0.18,
 });
+const lampBaseGeo = new THREE.CylinderGeometry(0.18, 0.24, 0.6, 8);
+const lampPoleGeo = new THREE.CylinderGeometry(0.08, 0.12, 6.0, 8);
+const lampArmGeo = new THREE.BoxGeometry(1.7, 0.09, 0.09);
+const lampHousingGeo = new THREE.BoxGeometry(0.55, 0.14, 0.3);
+const lampBulbGeo = new THREE.BoxGeometry(0.44, 0.08, 0.22);
 
 export function createStreetLampGroup(): THREE.Group {
   const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.6, 10), poleMat);
+  const base = new THREE.Mesh(lampBaseGeo, poleMat);
   base.position.y = 0.3;
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.0, 10), poleMat);
+  const pole = new THREE.Mesh(lampPoleGeo, poleMat);
   pole.position.y = 3.2;
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.09, 0.09), poleMat);
+  const arm = new THREE.Mesh(lampArmGeo, poleMat);
   arm.position.set(0.8, 6.1, 0);
-  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.3), poleMat);
+  const housing = new THREE.Mesh(lampHousingGeo, poleMat);
   housing.position.set(1.5, 6.08, 0);
-  const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.08, 0.22), lampBulbMat);
+  const bulb = new THREE.Mesh(lampBulbGeo, lampBulbMat);
   bulb.position.set(1.5, 5.99, 0);
   g.add(base, pole, arm, housing, bulb);
   return g;
